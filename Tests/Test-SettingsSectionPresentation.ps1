@@ -31,5 +31,6 @@ if ([regex]::Matches($drawer, 'Widgets.BeginScrollView\(').Count -ne 2) {
 }
 Require-Source $drawer '(?s)DrawFocusedSettingHighlight\(rowRect, def, visualDepth\);.*?DrawSettingRow\(' 'Contextual focus must still render before controls.'
 Require-Source $drawer 'Widgets.DrawBox\(highlightRect, 2\);' 'The functional contextual-focus outline must remain.'
+Require-Source $drawer '(?s)private void ScrollToIndex\(.*?float focusedRowHeight = RowHeight;.*?if \(i == index && _useLightSectionStyle\)\s*\{\s*focusedRowHeight = rowHeight;\s*\}.*?ContextualPresentationMath.CenteredScroll\(\s*targetY,\s*listHeight,\s*focusedRowHeight,\s*viewHeight\)' 'Contextual centering must use the measured target height on opted-in pages and retain the legacy default otherwise.'
 
 Write-Output 'PASS: opted-in sections use muted rules and measured spacing; simple consumers, controls, focus, and both scroll owners remain intact.'

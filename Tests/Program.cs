@@ -811,6 +811,12 @@ namespace Spine.Tests
             Equal(75f,
                 ContextualPresentationMath.CenteredScroll(100f, 100f, 50f, 300f),
                 "target row centered");
+            Equal(275f,
+                ContextualPresentationMath.CenteredScroll(352f, 200f, 46f, 1000f),
+                "section row centered with its top and bottom spacing");
+            Equal(297f,
+                ContextualPresentationMath.CenteredScroll(352f, 200f, 90f, 1000f),
+                "wrapped section and suppression notice remain in the focused row height");
             Equal(0f,
                 ContextualPresentationMath.CenteredScroll(10f, 100f, 30f, 300f),
                 "scroll clamps at top");

@@ -2416,9 +2416,14 @@ namespace Spine.UI.SettingsFramework
 
             float targetY = 0f;
             float viewHeight = 0f;
+            float focusedRowHeight = RowHeight;
             for (int i = 0; i < settings.Count; i++)
             {
                 float rowHeight = MeasureRowHeight(settings[i], settingsObject);
+                if (i == index && _useLightSectionStyle)
+                {
+                    focusedRowHeight = rowHeight;
+                }
                 if (i < index)
                 {
                     targetY += rowHeight;
@@ -2430,7 +2435,7 @@ namespace Spine.UI.SettingsFramework
             _scrollPosition.y = ContextualPresentationMath.CenteredScroll(
                 targetY,
                 listHeight,
-                RowHeight,
+                focusedRowHeight,
                 viewHeight);
             _scrollPosition.x = 0f;
         }
