@@ -1,0 +1,35 @@
+$ErrorActionPreference = 'Stop'
+
+$root = Split-Path -Parent $PSScriptRoot
+$drawer = Get-Content -Raw (Join-Path $root 'Source\Spine\UI\SettingsFramework\SettingsListDrawer.cs')
+$widgets = Get-Content -Raw (Join-Path $root 'Source\Spine\UI\SettingsFramework\SettingWidgets.cs')
+
+function Require-Source([string]$source, [string]$pattern, [string]$message) {
+    if ($source -notmatch $pattern) { throw $message }
+}
+
+# These source contracts cover Unity draw calls that the pure executable cannot run.
+Require-Source $drawer '(?s)PrimaryCategories\(\).*?_useLightSectionStyle = categories.Count > 0;' 'Light sections must follow the actual navigation opt-in.'
+Require-Source $drawer '(?s)private List<SettingsFilterDefinition> PrimaryCategories\(\).*?SettingsPresentationPolicy.ShowFilters\(_hierarchy.SettingCount\).*?Filters.Where\(SettingsPrimaryNavigation.IsCategory\)' 'Small and unmarked consumers must retain the simple list.'
+Require-Source $drawer '(?s)for \(int index = 0; !_useLightSectionStyle && index < _scrollingSettings.Count; index\+\+\).*?SettingWidgets.DrawSectionPanel\(' 'Section panels must be confined to the unmarked path.'
+Require-Source $drawer '(?s)if \(_useLightSectionStyle && StartsSectionPanel\(def\)\).*?rect.y \+= LightSectionTopSpace;.*?rect.height -= LightSectionTopSpace \+ LightSectionBottomSpace;' 'Light header spacing must be removed from the control rectangle.'
+Require-Source $drawer '(?s)float sectionSpace = _useLightSectionStyle && StartsSectionPanel\(def\).*?LightSectionTopSpace \+ LightSectionBottomSpace.*?return controlHeight \+ sectionSpace \+ MeasureSuppressionHeight' 'Scroll and focus measurement must include the same header spacing.'
+Require-Source $drawer '(?s)SettingWidgets.DrawHeaderBool\(.*?disabled,\s*_useLightSectionStyle\)' 'Header toggles must receive the light style without losing their control.'
+Require-Source $drawer 'SettingWidgets.DrawHeader\(contentRect, label, sectionColor \?\? def.HeaderColor, _useLightSectionStyle\)' 'Plain headers must receive the same opt-in style.'
+Require-Source $widgets 'return DrawHeaderBool\(rect, label, ref value, headerColor, tooltip, disabled, false\);' 'Existing public toggle callers must retain the original style.'
+Require-Source $widgets 'DrawHeader\(rect, label, color, false\);' 'Existing public header callers must retain the original style.'
+Require-Source $widgets 'Text.Font = lightStyle \? GameFont.Small : GameFont.Medium;' 'Light headers must match the measured small font.'
+Require-Source $widgets 'GUI.color = lightStyle \? Color.Lerp\(SettingLabelColor, accent, 0.18f\) : accent;' 'Light headers must mute the accent.'
+Require-Source $widgets '(?s)labelRect.width, lightStyle \? 1f : 2f\).*?lightStyle \? new Color\(accent.r, accent.g, accent.b, 0.18f\) : accent' 'Light headers must use a faint one-pixel separator.'
+Require-Source $widgets '(?s)DrawSectionHeader\(rect, labelRect, label, headerColor, lightStyle\);\s*Widgets.Checkbox\(.*?if \(!disabled && Widgets.ButtonInvisible\(labelRect\)\)' 'Header checkboxes and label clicks must remain functional.'
+Require-Source $drawer '(?s)ReferenceEquals\(category, _activeCategory\).*?Widgets.DrawHighlight\(row\);\s*else if \(Mouse.IsOver\(row\)\) Widgets.DrawLightHighlight\(row\);' 'Navigation must retain selection and add a restrained hover fill.'
+Require-Source $drawer '(?s)if \(navigationWidth == 0f\).*?Widgets.ButtonText\(' 'Constrained widths must retain the category picker.'
+Require-Source $drawer 'Widgets.BeginScrollView\(navigationRect, ref _categoryScrollPosition' 'Category scrolling must retain its own state.'
+Require-Source $drawer 'Widgets.BeginScrollView\(listRect, ref _scrollPosition' 'Content scrolling must retain its own state.'
+if ([regex]::Matches($drawer, 'Widgets.BeginScrollView\(').Count -ne 2) {
+    throw 'Settings must have exactly the category and content scroll owners.'
+}
+Require-Source $drawer '(?s)DrawFocusedSettingHighlight\(rowRect, def, visualDepth\);.*?DrawSettingRow\(' 'Contextual focus must still render before controls.'
+Require-Source $drawer 'Widgets.DrawBox\(highlightRect, 2\);' 'The functional contextual-focus outline must remain.'
+
+Write-Output 'PASS: opted-in sections use muted rules and measured spacing; simple consumers, controls, focus, and both scroll owners remain intact.'
