@@ -26,6 +26,7 @@ namespace Spine.Tests
             Run("contextual exact group and root navigation", TestContextualNavigation);
             Run("contextual scroll and highlight presentation", TestContextualPresentation);
             Run("compact settings presentation thresholds", TestSettingsPresentationPolicy);
+            Run("settings navigation preserves exact identity and unavailable fallback", TestSettingsNavigation);
             Run("settings preparation is lazy and idempotent", TestSettingsPreparation);
             Run("legacy settings factories retain the 1.0 contract", TestLegacySettingDefinitions);
             Run("typed settings schema builds compatible definitions", TestSettingsSchema);
@@ -33,6 +34,49 @@ namespace Spine.Tests
             Run("contextual tooltips never add hints", TestContextualTooltipComposition);
 
             return Finish();
+        }
+
+        private static void TestSettingsNavigation()
+        {
+            var state = new NavigationSettings();
+            var root = new SettingDefinition { Id = "group", Type = SettingType.Bool,
+                FieldName = nameof(NavigationSettings.Enabled), ControlsChildVisibility = true,
+                ShowInSimpleView = true };
+            var target = new SettingDefinition { Id = "ui.timePriorityCopyPasteButtons",
+                Label = "Schedule copy paste buttons", ParentId = root.Id,
+                ShowInSimpleView = false, ShowInAdvancedView = true };
+            var hidden = new SettingDefinition { Id = "hidden", ShowInSimpleView = false,
+                ShowInAdvancedView = false };
+            var unavailableGroup = new SettingDefinition { Id = "unavailable", VisibleWhen = _ => false };
+            var unavailableChild = new SettingDefinition { Id = "unavailable.child", ParentId = unavailableGroup.Id,
+                ShowInSimpleView = true };
+            var hierarchy = new SettingsHierarchy(new[] { root, target, hidden, unavailableGroup, unavailableChild });
+            var result = hierarchy.Search("schedule copy paste", SettingsViewMode.All, state).Single();
+            Require(ReferenceEquals(target, result), "search retains the registered definition identity");
+            var plan = SettingsPrimaryNavigation.Resolve(new ContextualSettingsTarget(ContextualSettingsTargetLevel.Exact, result.Id), hierarchy, state);
+            Equal(target.Id, plan.TargetId, "exact search arrival");
+            Require(!plan.UseSimpleView, "advanced target requests advanced view");
+            Require(!state.Enabled, "navigation never enables the disabled ancestor");
+            plan = SettingsPrimaryNavigation.Resolve(new ContextualSettingsTarget(ContextualSettingsTargetLevel.Exact, hidden.Id, root.Id), hierarchy, state);
+            Equal(root.Id, plan.TargetId, "hidden definition uses declared fallback");
+            plan = SettingsPrimaryNavigation.Resolve(new ContextualSettingsTarget(ContextualSettingsTargetLevel.Exact, unavailableChild.Id, root.Id), hierarchy, state);
+            Equal(root.Id, plan.TargetId, "unavailable ancestor uses declared fallback");
+            Require(SettingsPrimaryNavigation.Resolve(new ContextualSettingsTarget(ContextualSettingsTargetLevel.Exact, "missing"), hierarchy, state).IsRoot,
+                "missing target returns to root");
+            Require(!SettingsPrimaryNavigation.IsCategory(new SettingsFilterDefinition { Category = "systems" }),
+                "ordinary consumer filters do not opt in");
+            Require(SettingsPrimaryNavigation.IsCategory(new SettingsFilterDefinition { Category = "Spine.Settings.PrimaryNavigation" }),
+                "explicit namespaced marker opts in");
+            Equal(0f, SettingsPrimaryNavigation.SidebarWidth(580f), "narrow settings use compact navigation");
+            float sidebarWidth = SettingsPrimaryNavigation.SidebarWidth(800f);
+            Require(sidebarWidth > 0f && 800f - sidebarWidth - 8f >= 440f,
+                "wide navigation preserves usable control width");
+            Require(!SettingsPresentationPolicy.ShowFilters(3), "three-setting consumers retain a plain list");
+        }
+
+        private sealed class NavigationSettings
+        {
+            public bool Enabled = false;
         }
 
         private static void TestBoundedCache()
