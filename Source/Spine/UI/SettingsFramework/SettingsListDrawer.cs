@@ -2116,7 +2116,6 @@ namespace Spine.UI.SettingsFramework
                 _lastSearchClickSettingId = targetId;
                 _lastSearchClickTime = now;
                 _lastSearchClickPosition = evt.mousePosition;
-                evt.Use();
                 return false;
             }
 
