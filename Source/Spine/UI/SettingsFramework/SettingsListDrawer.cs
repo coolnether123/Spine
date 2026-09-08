@@ -511,7 +511,7 @@ namespace Spine.UI.SettingsFramework
 
             if (showSearch)
             {
-                _searchWidget.OnGUI(searchRect, () => { });
+                _searchWidget.OnGUI(searchRect, () => { }, ClearSearch);
                 _searchQuery = _searchWidget.filter.Text ?? string.Empty;
             }
             else
@@ -2759,15 +2759,51 @@ namespace Spine.UI.SettingsFramework
     /// </summary>
     internal sealed class SettingsSearchWidget
     {
+        private static Texture2D _clearIcon;
+        private readonly string _controlName = "Spine.Settings.Search." + Guid.NewGuid().ToString("N");
         internal readonly SettingsSearchFilter filter = new SettingsSearchFilter();
 
-        internal void OnGUI(Rect rect, Action onChanged)
+        internal void OnGUI(Rect rect, Action onChanged, Action onCleared)
         {
-            string value = Widgets.TextField(rect, filter.Text ?? string.Empty);
+            bool hasText = !string.IsNullOrEmpty(filter.Text);
+            float clearWidth = hasText ? Mathf.Min(24f, Mathf.Max(0f, rect.width / 3f)) : 0f;
+            Rect inputRect = new Rect(rect.x, rect.y, Mathf.Max(0f, rect.width - clearWidth), rect.height);
+            Rect clearRect = new Rect(inputRect.xMax, rect.y, clearWidth, rect.height);
+            GUI.SetNextControlName(_controlName);
+            string value = Widgets.TextField(inputRect, filter.Text ?? string.Empty);
             if (!string.Equals(value, filter.Text, StringComparison.Ordinal))
             {
                 filter.Text = value;
                 onChanged?.Invoke();
+            }
+            Color oldColor = GUI.color;
+            TextAnchor oldAnchor = Text.Anchor;
+            try
+            {
+                if (string.IsNullOrEmpty(filter.Text) && GUI.GetNameOfFocusedControl() != _controlName)
+                {
+                    GUI.color = new Color(0.58f, 0.58f, 0.58f);
+                    Text.Anchor = TextAnchor.MiddleLeft;
+                    Widgets.Label(new Rect(inputRect.x + 6f, inputRect.y, Mathf.Max(0f, inputRect.width - 12f), inputRect.height), "Search settings");
+                }
+                if (hasText && clearWidth > 0f)
+                {
+                    if (_clearIcon == null) _clearIcon = ContentFinder<Texture2D>.Get("UI/Widgets/CloseXSmall");
+                    GUI.color = Mouse.IsOver(clearRect) ? Color.white : new Color(0.7f, 0.7f, 0.7f);
+                    float size = Mathf.Min(16f, Mathf.Min(clearRect.width, clearRect.height));
+                    GUI.DrawTexture(new Rect(clearRect.center.x - size / 2f, clearRect.center.y - size / 2f, size, size), _clearIcon);
+                    TooltipHandler.TipRegion(clearRect, "Clear search");
+                    if (Widgets.ButtonInvisible(clearRect))
+                    {
+                        onCleared();
+                        GUI.FocusControl(_controlName);
+                    }
+                }
+            }
+            finally
+            {
+                GUI.color = oldColor;
+                Text.Anchor = oldAnchor;
             }
         }
 
