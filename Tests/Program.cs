@@ -29,6 +29,7 @@ namespace Spine.Tests
             Run("settings navigation preserves exact identity and unavailable fallback", TestSettingsNavigation);
             Run("settings subsections preserve filter identity scope and transient expansion", TestSettingsSubsections);
             Run("settings navigation is Advanced-only and releases Simple scope", TestSettingsNavigationModes);
+            Run("settings scroll spy follows sections without changing scope", TestSettingsScrollSpy);
             Run("settings preparation is lazy and idempotent", TestSettingsPreparation);
             Run("legacy settings factories retain the 1.0 contract", TestLegacySettingDefinitions);
             Run("typed settings schema builds compatible definitions", TestSettingsSchema);
@@ -150,6 +151,64 @@ namespace Spine.Tests
             Require(navigation.Category == null && navigation.Filter == null, "a contextual Simple arrival clears navigation before its first draw");
             Require(!navigation.ApplyPresentation(SettingsViewMode.All, true, filters), "All-mode compact consumers never opt into Advanced presentation");
             Require(!navigation.ApplyPresentation(SettingsViewMode.Advanced, false, filters), "small and unmarked consumers stay compact");
+        }
+
+        private static void TestSettingsScrollSpy()
+        {
+            var display = new SettingDefinition { Id = "display", Type = SettingType.Header };
+            var priority = new SettingDefinition { Id = "priority", ParentId = display.Id, Type = SettingType.Header };
+            var value = new SettingDefinition { Id = "priority.value", ParentId = priority.Id };
+            var headers = new SettingDefinition { Id = "headers", Type = SettingType.Header };
+            var headerValue = new SettingDefinition { Id = "headers.value", ParentId = headers.Id };
+            var unknown = new SettingDefinition { Id = "unknown" };
+            var hierarchy = new SettingsHierarchy(new[] { display, priority, value, headers, headerValue, unknown });
+            var displayFilter = new SettingsFilterDefinition { Id = "system.display", NavigationParentIds = new[] { "" }, Predicate = (def, _) => def.Id == display.Id };
+            var priorityFilter = new SettingsFilterDefinition { Id = "system.priority", NavigationParentIds = new[] { "" }, Predicate = (def, _) => def.Id == priority.Id };
+            var headersFilter = new SettingsFilterDefinition { Id = "system.headers", NavigationParentIds = new[] { "" }, Predicate = (def, _) => def.Id == headers.Id };
+            var filters = new[] { displayFilter, priorityFilter, headersFilter };
+            var navigation = new SettingsNavigationState();
+            navigation.ApplyPresentation(SettingsViewMode.Advanced, true, filters);
+            navigation.ObserveScroll(display, hierarchy, filters, null, false);
+            Require(ReferenceEquals(displayFilter, navigation.PassiveFilter), "first visible root selects its existing navigation identity");
+            navigation.ObserveScroll(value, hierarchy, filters, null, false);
+            Require(ReferenceEquals(priorityFilter, navigation.PassiveFilter), "closest section ancestor outranks a broader matching root");
+            Require(navigation.Category == null && navigation.Filter == null && navigation.CategoryConstraint(filters, null) == null,
+                "scroll observation does not constrain the continuous settings list");
+            Require(navigation.IsSelected(null, priorityFilter), "passive All child is highlighted");
+            Require(ReferenceEquals(priorityFilter, navigation.TakePassiveReveal()) && navigation.TakePassiveReveal() == null,
+                "a section transition requests left reveal only once");
+            navigation.ObserveScroll(value, hierarchy, filters, null, false);
+            Require(navigation.TakePassiveReveal() == null, "remaining in one section never chases left scroll");
+            navigation.ObserveScroll(headerValue, hierarchy, filters, null, false);
+            Require(ReferenceEquals(headersFilter, navigation.PassiveFilter), "crossing to another root updates the passive child");
+            priorityFilter.IncludeChildrenOfMatches = false;
+            Require(ReferenceEquals(displayFilter, SettingsPrimaryNavigation.FilterAtTop(value, hierarchy, filters, null)), "non-inheriting filters do not claim descendants");
+            Require(ReferenceEquals(priorityFilter, SettingsPrimaryNavigation.FilterAtTop(priority, hierarchy, filters, null)), "non-inheriting filters still match their exact root");
+            navigation.Select(null, headersFilter);
+            navigation.ObserveScroll(display, hierarchy, filters, null, false);
+            Require(navigation.PassiveFilter == null && ReferenceEquals(headersFilter, navigation.Filter) && navigation.IsSelected(null, headersFilter),
+                "explicit child selection takes precedence over scroll observation");
+            var parent = new SettingsFilterDefinition { Id = "work", Category = SettingsPrimaryNavigation.Marker };
+            navigation.Select(parent);
+            navigation.ObserveScroll(display, hierarchy, filters, null, false);
+            Require(ReferenceEquals(parent, navigation.Category) && navigation.PassiveFilter == null, "explicit category scope is not replaced");
+            navigation.Select(null);
+            navigation.ObserveScroll(headers, hierarchy, filters, null, true);
+            Require(navigation.PassiveFilter == null, "search results do not drive passive navigation");
+            navigation.ObserveScroll(unknown, hierarchy, filters, null, false);
+            Require(navigation.PassiveFilter == null, "unmapped sections clear stale highlights");
+            navigation.ObserveScroll(headers, hierarchy, filters, null, false);
+            navigation.ApplyPresentation(SettingsViewMode.Simple, true, filters);
+            Require(navigation.PassiveFilter == null && navigation.TakePassiveReveal() == null, "Simple resets passive state and pending left reveal");
+            Require(SettingsPrimaryNavigation.CrossesViewportTop(0f, 46f, -2f), "negative offsets clamp to the first measured row");
+            Require(!SettingsPrimaryNavigation.CrossesViewportTop(0f, 46f, 46f) && SettingsPrimaryNavigation.CrossesViewportTop(46f, 70f, 46f),
+                "exact row boundaries advance to the next row");
+            Require(SettingsPrimaryNavigation.CrossesViewportTop(46f, 70f, 100f), "a partial top row retains its section at the end of the list");
+            Require(!SettingsPrimaryNavigation.CrossesViewportTop(46f, 70f, 500f), "stale overscroll uses the drawer's final-row fallback");
+            Equal(30f, SettingsPrimaryNavigation.RevealScroll(0f, 100f, 30f, 100f, 300f), "left reveal moves only far enough to include the child");
+            Equal(30f, SettingsPrimaryNavigation.RevealScroll(30f, 50f, 30f, 100f, 300f), "visible left child does not move its pane");
+            Equal(10f, SettingsPrimaryNavigation.RevealScroll(80f, 10f, 30f, 100f, 300f), "left reveal can follow upward transitions");
+            Equal(200f, SettingsPrimaryNavigation.RevealScroll(0f, 280f, 30f, 100f, 300f), "left reveal clamps at list end");
         }
 
         private sealed class NavigationSettings

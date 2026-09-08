@@ -313,6 +313,7 @@ namespace Spine.UI.SettingsFramework
             _navigation.Filter = _activeFilter;
             _useLightSectionStyle = _navigation.ApplyPresentation(viewMode, categories.Count > 0, Filters);
             _activeFilter = _navigation.Filter;
+            if (!LegacyBcl.IsNullOrWhiteSpace(_searchQuery)) _navigation.ClearScrollSpy();
             if (_useLightSectionStyle)
             {
                 listRect = DrawPrimaryNavigation(listRect, categories);
@@ -397,9 +398,25 @@ namespace Spine.UI.SettingsFramework
                 if (_navigation.IsExpanded(category))
                     entries.AddRange(children.Select(child => new NavigationRow(category, child, false)));
             }
-            float total = entries.Sum(entry => Mathf.Max(RowHeight,
-                MeasureText(entry.Child?.Label ?? entry.Category?.Label ?? AllSettingsFilterLabel,
-                    width - (entry.Child == null ? 30f : 46f), GameFont.Small) + 12f));
+            SettingsFilterDefinition reveal = _navigation.TakePassiveReveal();
+            float total = 0f;
+            float revealTop = -1f;
+            float revealHeight = 0f;
+            foreach (NavigationRow entry in entries)
+            {
+                float height = Mathf.Max(RowHeight,
+                    MeasureText(entry.Child?.Label ?? entry.Category?.Label ?? AllSettingsFilterLabel,
+                        width - (entry.Child == null ? 30f : 46f), GameFont.Small) + 12f);
+                if (reveal != null && entry.Category == null && ReferenceEquals(entry.Child, reveal))
+                {
+                    revealTop = total;
+                    revealHeight = height;
+                }
+                total += height;
+            }
+            if (revealTop >= 0f && !Mouse.IsOver(navigationRect))
+                _categoryScrollPosition.y = SettingsPrimaryNavigation.RevealScroll(
+                    _categoryScrollPosition.y, revealTop, revealHeight, navigationRect.height, total);
             Widgets.BeginScrollView(navigationRect, ref _categoryScrollPosition, new Rect(0f, 0f, width, total));
             float y = 0f;
             foreach (NavigationRow entry in entries)
@@ -712,6 +729,7 @@ namespace Spine.UI.SettingsFramework
 
             if (visibleSettings.Count == 0)
             {
+                _navigation.ClearScrollSpy();
                 DrawEmptyState(rect, settingsObject, ref viewMode);
                 return;
             }
@@ -768,6 +786,7 @@ namespace Spine.UI.SettingsFramework
             }
 
             float curY = 0f;
+            SettingDefinition topVisibleSetting = null;
             SettingDefinition activeSection = null;
             int activeSectionDepth = 0;
             foreach (var def in _scrollingSettings)
@@ -787,6 +806,8 @@ namespace Spine.UI.SettingsFramework
                     IsFocusedForcedVisibleSetting(def);
 
                 float rowHeight = MeasureRowHeight(def, settingsObject);
+                if (SettingsPrimaryNavigation.CrossesViewportTop(curY, rowHeight, _scrollPosition.y))
+                    topVisibleSetting = def;
                 Rect rowRect = new Rect(0f, curY, viewRect.width, rowHeight);
                 Event evt = Event.current;
                 if (evt != null && evt.type == EventType.MouseDown && evt.button == 0 && rowRect.Contains(evt.mousePosition))
@@ -824,6 +845,8 @@ namespace Spine.UI.SettingsFramework
             }
 
             Widgets.EndScrollView();
+            _navigation.ObserveScroll(topVisibleSetting ?? _scrollingSettings.LastOrDefault(),
+                _hierarchy, Filters, settingsObject, isSearching);
         }
 
         private static bool StartsSectionPanel(SettingDefinition definition)
