@@ -1,6 +1,6 @@
-$ErrorActionPreference = 'Stop'
+param([string]$ModsRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
 
-$modsRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$ErrorActionPreference = 'Stop'
 $consumers = @(
     'FilterSignals',
     'PrisonerInteractionTimer',

@@ -27,6 +27,7 @@ namespace Spine.Tests
             Run("contextual scroll and highlight presentation", TestContextualPresentation);
             Run("compact settings presentation thresholds", TestSettingsPresentationPolicy);
             Run("settings navigation preserves exact identity and unavailable fallback", TestSettingsNavigation);
+            Run("settings subsections preserve filter identity scope and transient expansion", TestSettingsSubsections);
             Run("settings preparation is lazy and idempotent", TestSettingsPreparation);
             Run("legacy settings factories retain the 1.0 contract", TestLegacySettingDefinitions);
             Run("typed settings schema builds compatible definitions", TestSettingsSchema);
@@ -72,6 +73,51 @@ namespace Spine.Tests
             Require(sidebarWidth > 0f && 800f - sidebarWidth - 8f >= 440f,
                 "wide navigation preserves usable control width");
             Require(!SettingsPresentationPolicy.ShowFilters(3), "three-setting consumers retain a plain list");
+        }
+
+        private static void TestSettingsSubsections()
+        {
+            var parent = new SettingsFilterDefinition { Id = "work", Category = SettingsPrimaryNavigation.Marker };
+            var other = new SettingsFilterDefinition { Id = "priorities", Category = SettingsPrimaryNavigation.Marker };
+            var headers = new SettingsFilterDefinition { Id = "headers", NavigationParentIds = new[] { "", "work" } };
+            var clicks = new SettingsFilterDefinition { Id = "clicks", NavigationParentIds = new[] { "work" } };
+            var states = new SettingsFilterDefinition { Id = "enabled", Category = "states" };
+            var unknown = new SettingsFilterDefinition { Id = "unknown", NavigationParentIds = new[] { "missing" } };
+            var filters = new[] { parent, headers, states, clicks, other, unknown };
+            var children = SettingsNavigationState.Children(filters, parent).ToArray();
+            Require(children.SequenceEqual(new[] { headers, clicks }), "children retain catalog ordering and object identity");
+            Require(SettingsNavigationState.Children(filters, null).SequenceEqual(new[] { headers }), "All exposes only marked systems");
+            Require(!SettingsNavigationState.Children(filters, other).Any(), "unrelated and unknown parents stay empty");
+            Require(!SettingsNavigationState.Children(null, parent).Any(), "optional filter catalog may be absent");
+            var navigation = new SettingsNavigationState();
+            navigation.Select(parent, headers);
+            Require(navigation.IsExpanded(parent), "child selection expands its owner");
+            Require(ReferenceEquals(headers, navigation.Filter) && ReferenceEquals(parent, navigation.Category), "child retains parent context");
+            Require(navigation.IsSelected(parent, null) && navigation.IsSelected(parent, headers) &&
+                !navigation.IsSelected(parent, clicks) && !navigation.IsSelected(other, null), "parent and active child retain selected styling together");
+            Require(navigation.CategoryConstraint(filters, headers) == null, "child replaces parent predicate rather than intersecting it");
+            Require(ReferenceEquals(parent, navigation.CategoryConstraint(filters, states)), "ordinary toolbar filters retain parent scope");
+            navigation.Toggle(parent);
+            Require(!navigation.IsExpanded(parent) && ReferenceEquals(headers, navigation.Filter), "disclosure collapse preserves active child");
+            navigation.Expand(parent);
+            Require(navigation.IsExpanded(parent), "contextual arrival reveals owning parent");
+            navigation.Select(parent);
+            Require(navigation.Filter == null && ReferenceEquals(parent, navigation.CategoryConstraint(filters, null)), "parent click restores original parent scope");
+            navigation.Select(null, headers);
+            Require(navigation.Category == null && navigation.IsExpanded(null), "All supports the same child identity");
+            navigation.Reveal(new[] { parent, other }, filters, filter => ReferenceEquals(filter, headers));
+            Require(ReferenceEquals(parent, navigation.Category) && ReferenceEquals(headers, navigation.Filter) && navigation.IsExpanded(parent),
+                "contextual target reveals its named owner and child");
+            navigation.Reveal(new[] { parent, other }, filters, filter => ReferenceEquals(filter, parent) || ReferenceEquals(filter, headers));
+            Require(ReferenceEquals(parent, navigation.Category) && navigation.Filter == null, "direct parent target retains the established parent view");
+            navigation.Reveal(new[] { other }, filters, filter => ReferenceEquals(filter, headers));
+            Require(navigation.Category == null && ReferenceEquals(headers, navigation.Filter) && navigation.IsExpanded(null), "All-only target expands All");
+            navigation.Reveal(new SettingsFilterDefinition[0], filters, filter => true);
+            Require(navigation.Category == null && navigation.Filter == null, "small consumer context never activates marked navigation");
+            var fresh = new SettingsNavigationState();
+            Require(fresh.Filter == null && fresh.Category == null && !fresh.IsExpanded(parent) && !fresh.IsExpanded(null), "new drawer has no persisted navigation state");
+            Equal(0f, SettingsPrimaryNavigation.SidebarWidth(580f), "narrow layout keeps its menu fallback");
+            Require(!SettingsPresentationPolicy.ShowFilters(3), "small consumers never acquire a sidebar");
         }
 
         private sealed class NavigationSettings
