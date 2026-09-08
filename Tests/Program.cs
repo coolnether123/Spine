@@ -28,6 +28,7 @@ namespace Spine.Tests
             Run("compact settings presentation thresholds", TestSettingsPresentationPolicy);
             Run("settings navigation preserves exact identity and unavailable fallback", TestSettingsNavigation);
             Run("settings subsections preserve filter identity scope and transient expansion", TestSettingsSubsections);
+            Run("settings navigation is Advanced-only and releases Simple scope", TestSettingsNavigationModes);
             Run("settings preparation is lazy and idempotent", TestSettingsPreparation);
             Run("legacy settings factories retain the 1.0 contract", TestLegacySettingDefinitions);
             Run("typed settings schema builds compatible definitions", TestSettingsSchema);
@@ -118,6 +119,37 @@ namespace Spine.Tests
             Require(fresh.Filter == null && fresh.Category == null && !fresh.IsExpanded(parent) && !fresh.IsExpanded(null), "new drawer has no persisted navigation state");
             Equal(0f, SettingsPrimaryNavigation.SidebarWidth(580f), "narrow layout keeps its menu fallback");
             Require(!SettingsPresentationPolicy.ShowFilters(3), "small consumers never acquire a sidebar");
+        }
+
+        private static void TestSettingsNavigationModes()
+        {
+            var parent = new SettingsFilterDefinition { Id = "work", Category = SettingsPrimaryNavigation.Marker };
+            var child = new SettingsFilterDefinition { Id = "headers", NavigationParentIds = new[] { "", "work" } };
+            var states = new SettingsFilterDefinition { Id = "enabled", Category = "states" };
+            var filters = new[] { parent, child, states };
+            var navigation = new SettingsNavigationState();
+            Require(navigation.ApplyPresentation(SettingsViewMode.Advanced, true, filters), "opted-in Advanced shows tree and light sections");
+            navigation.Select(parent, child);
+            Require(!navigation.ApplyPresentation(SettingsViewMode.Simple, true, filters), "Simple uses its compact list and section panels");
+            Require(navigation.Category == null && navigation.Filter == null, "Advanced subsection cannot constrain Simple");
+            Require(navigation.IsExpanded(parent), "expansion may survive the mode switch without retaining scope");
+            Require(navigation.ApplyPresentation(SettingsViewMode.Advanced, true, filters) && navigation.Category == null && navigation.Filter == null,
+                "returning to Advanced restores unrestricted All settings");
+            navigation.Select(null, child);
+            navigation.ApplyPresentation(SettingsViewMode.Simple, true, filters);
+            Require(navigation.Filter == null, "All-settings child filters are cleared too");
+            navigation.Filter = child;
+            navigation.ApplyPresentation(SettingsViewMode.Simple, true, filters);
+            Require(ReferenceEquals(child, navigation.Filter), "an ordinary filter selected within Simple remains usable");
+            navigation.Select(parent);
+            navigation.Filter = states;
+            navigation.ApplyPresentation(SettingsViewMode.Simple, true, filters);
+            Require(navigation.Category == null && ReferenceEquals(states, navigation.Filter), "mode switching clears category scope but preserves independent toolbar filters");
+            navigation.Select(parent, child);
+            navigation.ApplyPresentation(SettingsViewMode.Simple, true, filters);
+            Require(navigation.Category == null && navigation.Filter == null, "a contextual Simple arrival clears navigation before its first draw");
+            Require(!navigation.ApplyPresentation(SettingsViewMode.All, true, filters), "All-mode compact consumers never opt into Advanced presentation");
+            Require(!navigation.ApplyPresentation(SettingsViewMode.Advanced, false, filters), "small and unmarked consumers stay compact");
         }
 
         private sealed class NavigationSettings

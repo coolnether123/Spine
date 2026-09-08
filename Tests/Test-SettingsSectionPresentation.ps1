@@ -9,9 +9,9 @@ function Require-Source([string]$source, [string]$pattern, [string]$message) {
 }
 
 # These source contracts cover Unity draw calls that the pure executable cannot run.
-Require-Source $drawer '(?s)PrimaryCategories\(\).*?_useLightSectionStyle = categories.Count > 0;' 'Light sections must follow the actual navigation opt-in.'
+Require-Source $drawer '(?s)DrawHeader\(headerRect, ref viewMode\);.*?List<SettingsFilterDefinition> categories = PrimaryCategories\(\);\s*_navigation.Filter = _activeFilter;\s*_useLightSectionStyle = _navigation.ApplyPresentation\(viewMode, categories.Count > 0, Filters\);\s*_activeFilter = _navigation.Filter;\s*if \(_useLightSectionStyle\)\s*\{\s*listRect = DrawPrimaryNavigation' 'The final view mode must gate navigation and light sections together and clear stale scope before list drawing.'
 Require-Source $drawer '(?s)private List<SettingsFilterDefinition> PrimaryCategories\(\).*?SettingsPresentationPolicy.ShowFilters\(_hierarchy.SettingCount\).*?Filters.Where\(SettingsPrimaryNavigation.IsCategory\)' 'Small and unmarked consumers must retain the simple list.'
-Require-Source $drawer '(?s)for \(int index = 0; !_useLightSectionStyle && index < _scrollingSettings.Count; index\+\+\).*?SettingWidgets.DrawSectionPanel\(' 'Section panels must be confined to the unmarked path.'
+Require-Source $drawer '(?s)for \(int index = 0; !_useLightSectionStyle && index < _scrollingSettings.Count; index\+\+\).*?SettingWidgets.DrawSectionPanel\(' 'Simple and unmarked settings must retain their original section panels.'
 Require-Source $drawer '(?s)if \(_useLightSectionStyle && StartsSectionPanel\(def\)\).*?rect.y \+= LightSectionTopSpace;.*?rect.height -= LightSectionTopSpace \+ LightSectionBottomSpace;' 'Light header spacing must be removed from the control rectangle.'
 Require-Source $drawer '(?s)float sectionSpace = _useLightSectionStyle && StartsSectionPanel\(def\).*?LightSectionTopSpace \+ LightSectionBottomSpace.*?return controlHeight \+ sectionSpace \+ MeasureSuppressionHeight' 'Scroll and focus measurement must include the same header spacing.'
 Require-Source $drawer '(?s)SettingWidgets.DrawHeaderBool\(.*?disabled,\s*_useLightSectionStyle\)' 'Header toggles must receive the light style without losing their control.'
