@@ -30,6 +30,7 @@ public struct Rect {
 }
 public static class Mathf {
     public static float Max(float a, float b) { return Math.Max(a, b); }
+    public static float Min(float a, float b) { return Math.Min(a, b); }
 }
 public static class SettingWidgets {
 '@ + $helpers + @'
@@ -97,9 +98,12 @@ public static class SettingWidgetGeometryContract {
         Rect minus, plus, input;
         SettingWidgets.GetNumericControlRects(
             new Rect(927,50,273,32),true,out minus,out plus,out input);
-        Require(Equal(minus.y,54) && Equal(plus.y,54) && Equal(input.y,54) &&
-            Equal(minus.height,24) && Equal(plus.height,24) && Equal(input.height,24),
-            "scoped numeric buttons and input center at 24 high");
+        Require(Equal(minus.x,927) && Equal(minus.y,55) && Equal(minus.height,22) && Equal(input.xMax,927+98),
+            "scoped numeric controls start at the column and keep the 98px footprint consumers reserve");
+        SettingWidgets.GetNumericControlRects(
+            new Rect(927,50,80,32),true,out minus,out plus,out input);
+        Require(Equal(input.xMax,1007) && Equal(minus.x,1007-98),
+            "a scoped numeric footprint never paints past the rect the caller reserved");
         SettingWidgets.GetNumericControlRects(
             new Rect(927,50,273,32),false,out minus,out plus,out input);
         Require(Equal(minus.y,55) && Equal(minus.height,22) && Equal(input.height,22),
