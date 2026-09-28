@@ -30,6 +30,7 @@ namespace Spine.Tests
             Run("settings subsections preserve filter identity scope and transient expansion", TestSettingsSubsections);
             Run("settings navigation is Advanced-only and releases Simple scope", TestSettingsNavigationModes);
             Run("settings scroll spy follows sections without changing scope", TestSettingsScrollSpy);
+            Run("deduplicated tree parents own their children, scope, and passive highlight", TestSettingsDeduplicatedParents);
             Run("settings preparation is lazy and idempotent", TestSettingsPreparation);
             Run("legacy settings factories retain the 1.0 contract", TestLegacySettingDefinitions);
             Run("typed settings schema builds compatible definitions", TestSettingsSchema);
@@ -131,7 +132,7 @@ namespace Spine.Tests
             var navigation = new SettingsNavigationState();
             Require(navigation.ApplyPresentation(SettingsViewMode.Advanced, true, filters), "opted-in Advanced shows tree and light sections");
             navigation.Select(parent, child);
-            Require(!navigation.ApplyPresentation(SettingsViewMode.Simple, true, filters), "Simple uses its compact list and section panels");
+            Require(!navigation.ApplyPresentation(SettingsViewMode.Simple, true, filters), "Simple hides the navigation tree");
             Require(navigation.Category == null && navigation.Filter == null, "Advanced subsection cannot constrain Simple");
             Require(navigation.IsExpanded(parent), "expansion may survive the mode switch without retaining scope");
             Require(navigation.ApplyPresentation(SettingsViewMode.Advanced, true, filters) && navigation.Category == null && navigation.Filter == null,
@@ -209,6 +210,67 @@ namespace Spine.Tests
             Equal(30f, SettingsPrimaryNavigation.RevealScroll(30f, 50f, 30f, 100f, 300f), "visible left child does not move its pane");
             Equal(10f, SettingsPrimaryNavigation.RevealScroll(80f, 10f, 30f, 100f, 300f), "left reveal can follow upward transitions");
             Equal(200f, SettingsPrimaryNavigation.RevealScroll(0f, 280f, 30f, 100f, 300f), "left reveal clamps at list end");
+        }
+
+        private static void TestSettingsDeduplicatedParents()
+        {
+            var headersRoot = new SettingDefinition { Id = "headers", Type = SettingType.Header };
+            var headerValue = new SettingDefinition { Id = "headers.value", ParentId = headersRoot.Id };
+            var jobsRoot = new SettingDefinition { Id = "jobs", Type = SettingType.Header };
+            var layout = new SettingDefinition { Id = "layout.height" };
+            var orphan = new SettingDefinition { Id = "orphan", Type = SettingType.Header };
+            var hierarchy = new SettingsHierarchy(new[] { headersRoot, headerValue, jobsRoot, layout, orphan });
+            var work = new SettingsFilterDefinition { Id = "work", Category = SettingsPrimaryNavigation.Marker, IncludeChildrenOfMatches = false,
+                Predicate = (def, _) => def.Id == layout.Id };
+            var headers = new SettingsFilterDefinition { Id = "system.headers", NavigationParentIds = new[] { "work" },
+                Predicate = (def, _) => def.Id == headersRoot.Id };
+            var jobs = new SettingsFilterDefinition { Id = "system.jobs", NavigationParentIds = new[] { "" },
+                Predicate = (def, _) => def.Id == jobsRoot.Id };
+            var stray = new SettingsFilterDefinition { Id = "system.stray", NavigationParentIds = new[] { "missing" },
+                Predicate = (def, _) => def.Id == orphan.Id };
+            var states = new SettingsFilterDefinition { Id = "state.changed", Category = "states", Predicate = (_, __) => true };
+            var filters = new SettingsFilterDefinition[] { work, headers, jobs, stray, states };
+
+            Require(SettingsNavigationState.Children(filters, work).SequenceEqual(new[] { headers }) &&
+                SettingsNavigationState.Children(filters, null).SequenceEqual(new[] { jobs }),
+                "each system is listed under exactly one parent");
+            Require(SettingsNavigationState.IsNavigationChild(headers) && SettingsNavigationState.IsNavigationChild(jobs) &&
+                !SettingsNavigationState.IsNavigationChild(work) && !SettingsNavigationState.IsNavigationChild(states) &&
+                !SettingsNavigationState.IsNavigationChild(null), "only tree-listed systems are tree-owned");
+
+            Func<SettingDefinition, Func<SettingsFilterDefinition, bool>> matching = def => filter =>
+                filter.Matches(def, null) || filter.IncludeChildrenOfMatches &&
+                hierarchy.GetAncestors(def).Any(ancestor => filter.Matches(ancestor, null));
+            Require(SettingsNavigationState.MatchesParentScope(work, filters, matching(layout)), "a parent keeps its own settings");
+            Require(SettingsNavigationState.MatchesParentScope(work, filters, matching(headerValue)), "a parent shows its children's settings");
+            Require(!SettingsNavigationState.MatchesParentScope(work, filters, matching(jobsRoot)), "a parent excludes systems listed elsewhere");
+            Require(SettingsNavigationState.MatchesParentScope(null, filters, matching(jobsRoot)), "All settings is unrestricted");
+
+            var navigation = new SettingsNavigationState();
+            navigation.ApplyPresentation(SettingsViewMode.Advanced, true, filters);
+            navigation.ObserveScroll(headerValue, hierarchy, filters, null, false);
+            Require(ReferenceEquals(headers, navigation.PassiveFilter) && ReferenceEquals(work, navigation.PassiveCategory),
+                "passive highlight follows into the parent that lists the system");
+            Require(navigation.IsExpanded(work) && navigation.IsSelected(work, headers) && !navigation.IsSelected(null, headers),
+                "the owning parent expands and highlights its child, not All settings");
+            Require(navigation.Category == null && navigation.Filter == null, "passive highlight never restricts the list");
+            Require(ReferenceEquals(headers, navigation.TakePassiveReveal()), "the owned child is revealed in the left pane");
+            navigation.ObserveScroll(jobsRoot, hierarchy, filters, null, false);
+            Require(ReferenceEquals(jobs, navigation.PassiveFilter) && navigation.PassiveCategory == null &&
+                navigation.IsSelected(null, jobs) && !navigation.IsSelected(work, jobs), "All-settings children keep their existing highlight");
+            navigation.ObserveScroll(orphan, hierarchy, filters, null, false);
+            Require(navigation.PassiveFilter == null && navigation.PassiveCategory == null, "a system with no visible parent is never highlighted");
+
+            var legacy = new SettingsFilterDefinition { Id = "system.legacy", NavigationParentIds = new[] { "", "work" },
+                Predicate = (def, _) => def.Id == headersRoot.Id };
+            Require(ReferenceEquals(legacy, SettingsPrimaryNavigation.FilterAtTop(headerValue, hierarchy, new[] { work, legacy }, null,
+                out SettingsFilterDefinition legacyOwner)) && ReferenceEquals(work, legacyOwner),
+                "a system still listed twice prefers its named parent");
+            Require(ReferenceEquals(headers, SettingsPrimaryNavigation.FilterAtTop(headerValue, hierarchy, filters, null)),
+                "the owner-free overload keeps its identity result");
+            navigation.Select(work, headers);
+            navigation.ObserveScroll(jobsRoot, hierarchy, filters, null, false);
+            Require(navigation.PassiveFilter == null && navigation.IsSelected(work, headers), "explicit selection still outranks passive highlight");
         }
 
         private sealed class NavigationSettings
