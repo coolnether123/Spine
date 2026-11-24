@@ -30,7 +30,7 @@ namespace SpineSettingsFixture
         private static bool waylith;
         private static float navigationAlpha;
         private static readonly Dictionary<string, Window> windows = new Dictionary<string, Window>();
-        private static bool delivering;
+        private static bool delivering, used;
         private static Event pending;
         private static EventType pendingPhase;
         private static Vector2 pendingScreen;
@@ -76,6 +76,14 @@ namespace SpineSettingsFixture
                 waylith = adapter != null;
                 nativeQueue = waylith ? AccessTools.Method(adapter, "Queue") : null;
                 if (waylith && nativeQueue == null) throw new MissingMethodException("IMGUI input queue");
+                if (!waylith)
+                {
+                    // Background Unity windows report Ignore even for an addressed mouse event.
+                    // Let the engine's normal controls hit-test its raw phase and consume it.
+                    foreach (var method in new[] { "DoControl", "HandleTextFieldEventForDesktop" })
+                        harmony.Patch(AccessTools.Method(typeof(GUI), method), transpiler: Hook("ReadWindowEventType"));
+                    harmony.Patch(AccessTools.Method(typeof(Event), "Use"), prefix: Hook("RecordUse"));
+                }
                 var headers = AccessTools.TypeByName("Better_Work_Tab.UI.Headers.WorkTabHeaderRenderer");
                 if (headers != null)
                     harmony.Patch(AccessTools.Method(headers, "DrawStandardHeaderColumn"), prefix: Hook("WorkHeader"));
@@ -95,6 +103,23 @@ namespace SpineSettingsFixture
                 harmony = null;
                 throw;
             }
+        }
+
+        private static IEnumerable<CodeInstruction> ReadWindowEventType(IEnumerable<CodeInstruction> instructions) =>
+            Transpilers.MethodReplacer(instructions, AccessTools.PropertyGetter(typeof(Event), "type"),
+                AccessTools.Method(typeof(SettingsFixture), "WindowEventType"));
+
+        private static EventType WindowEventType(Event input)
+        {
+            var type = input.type;
+            if (delivering && !used && type == EventType.Ignore && input == Event.current)
+                return input.rawType;
+            return type;
+        }
+
+        private static void RecordUse(Event __instance)
+        {
+            if (delivering && __instance == Event.current) used = true;
         }
 
         private static void ObserveWindow(Type type)
@@ -117,6 +142,7 @@ namespace SpineSettingsFixture
                 var input = pending;
                 pending = null;
                 delivering = true;
+                used = false;
                 Event.current = input;
                 Event.current.mousePosition = GUIUtility.ScreenToGUIPoint(pendingScreen);
                 Event.current.type = pendingPhase;
@@ -207,7 +233,8 @@ namespace SpineSettingsFixture
         private static void Binding(Rect visibleRect, object target) => Mark("bind:" + Read(target, "SettingId"), visibleRect.center);
         private static void MenuOption(object __instance, Rect __0)
         {
-            Mark("menu:" + Read(__instance, "Label"), __0.center);
+            // The hint tooltip can cover the center of the menu it opened.
+            Mark("menu:" + Read(__instance, "Label"), new Vector2(__0.x + 4f, __0.center.y));
         }
         private static void Label(Rect __0, string __1)
         {
