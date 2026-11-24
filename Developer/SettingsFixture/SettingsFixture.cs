@@ -30,9 +30,18 @@ namespace SpineSettingsFixture
         private static bool waylith;
         private static float navigationAlpha;
         private static readonly Dictionary<string, Window> windows = new Dictionary<string, Window>();
-        private static readonly Dictionary<Window, Rect> contentRects = new Dictionary<Window, Rect>();
-        private static readonly Dictionary<Window, Vector2> contentOrigins = new Dictionary<Window, Vector2>();
-        private static bool delivering;
+        private static bool delivering, used;
+        private static Vector2? menuPointer;
+        private static FloatMenu fixtureMenu;
+        private static int fixtureMouseControl;
+        private static Func<Rect> visibleClip;
+        private static Action<int> nativeGrab;
+        private static Func<int, bool> nativeHas;
+        private static Action nativeRelease;
+        private static Event pending;
+        private static EventType pendingPhase;
+        private static Vector2 pendingScreen;
+        private static Window pendingOwner;
         private static object drawer;
         private static string mode, destination;
         private static int frame, nextFrame, deadline;
@@ -48,6 +57,7 @@ namespace SpineSettingsFixture
             if (harmony == null) Install();
             report.Clear();
             events.Clear();
+            fixtureMouseControl = 0;
             plan = new Queue<string>(File.ReadAllLines(FilePath("plan")).Where(line => line.Length > 0));
             nextFrame = Time.frameCount + 3;
             deadline = nextFrame + 100;
@@ -74,6 +84,33 @@ namespace SpineSettingsFixture
                 waylith = adapter != null;
                 nativeQueue = waylith ? AccessTools.Method(adapter, "Queue") : null;
                 if (waylith && nativeQueue == null) throw new MissingMethodException("IMGUI input queue");
+                var updateMenu = AccessTools.Method(typeof(FloatMenu), "UpdateBaseColor");
+                if (updateMenu != null) harmony.Patch(updateMenu, transpiler: Hook("ReadMenuPointer"));
+                harmony.Patch(AccessTools.Method(typeof(FloatMenu), "SetInitialSizeAndPosition"),
+                    prefix: Hook("MenuOpened"), transpiler: Hook("ReadMenuOrigin"));
+                harmony.Patch(AccessTools.Method(typeof(FloatMenu), "PostClose"), postfix: Hook("MenuClosed"));
+                if (!waylith)
+                {
+                    // Background Unity windows report Ignore even for an addressed mouse event.
+                    // Let the engine's normal controls hit-test its raw phase and consume it.
+                    var clip = AccessTools.TypeByName("UnityEngine.GUIClip");
+                    visibleClip = (Func<Rect>)Delegate.CreateDelegate(typeof(Func<Rect>), AccessTools.PropertyGetter(clip, "visibleRect"));
+                    nativeGrab = (Action<int>)Delegate.CreateDelegate(typeof(Action<int>), AccessTools.Method(typeof(GUI), "GrabMouseControl"));
+                    nativeHas = (Func<int, bool>)Delegate.CreateDelegate(typeof(Func<int, bool>), AccessTools.Method(typeof(GUI), "HasMouseControl"));
+                    nativeRelease = (Action)Delegate.CreateDelegate(typeof(Action), AccessTools.Method(typeof(GUI), "ReleaseMouseControl"));
+                    var list = AccessTools.TypeByName(settings + "SettingsListDrawer");
+                    var service = AccessTools.TypeByName("Spine.UI.ContextualSettings.ContextualSettingsService");
+                    foreach (var method in new[] {
+                        AccessTools.Method(typeof(GUI), "DoControl"),
+                        AccessTools.Method(typeof(GUIUtility), "HitTest", new[] { typeof(Rect), typeof(Event) }),
+                        AccessTools.Method(typeof(GUI), "HandleTextFieldEventForDesktop"),
+                        AccessTools.Method(list, "TryHandleSearchResultDoubleClick"),
+                        AccessTools.Method(service, "Bind")
+                    }) harmony.Patch(method, transpiler: Hook("ReadWindowEventType"));
+                    foreach (var end in AccessTools.GetDeclaredMethods(typeof(GUI)).Where(m => m.Name == "EndScrollView" && m.GetParameters().Length == 1))
+                        harmony.Patch(end, transpiler: Hook("ReadWindowEventType"));
+                    harmony.Patch(AccessTools.Method(typeof(Event), "Use"), prefix: Hook("RecordUse"));
+                }
                 var headers = AccessTools.TypeByName("Better_Work_Tab.UI.Headers.WorkTabHeaderRenderer");
                 if (headers != null)
                     harmony.Patch(AccessTools.Method(headers, "DrawStandardHeaderColumn"), prefix: Hook("WorkHeader"));
@@ -95,49 +132,131 @@ namespace SpineSettingsFixture
             }
         }
 
+        private static void MenuOpened(FloatMenu __instance)
+        {
+            if (plan != null && destination == "hint") fixtureMenu = __instance;
+        }
+
+        private static void MenuClosed(FloatMenu __instance)
+        {
+            if (__instance != fixtureMenu) return;
+            fixtureMenu = null;
+            menuPointer = null;
+        }
+
+        private static IEnumerable<CodeInstruction> ReadMenuOrigin(IEnumerable<CodeInstruction> instructions) =>
+            Transpilers.MethodReplacer(instructions, AccessTools.PropertyGetter(typeof(UI), "MousePositionOnUIInverted"),
+                AccessTools.Method(typeof(SettingsFixture), "MenuOrigin"));
+
+        private static Vector2 MenuOrigin() => fixtureMenu != null && menuPointer.HasValue ?
+            menuPointer.Value / Prefs.UIScale : UI.MousePositionOnUIInverted;
+
+        private static IEnumerable<CodeInstruction> ReadMenuPointer(IEnumerable<CodeInstruction> instructions) =>
+            Transpilers.MethodReplacer(instructions, AccessTools.PropertyGetter(typeof(Event), "mousePosition"),
+                AccessTools.Method(typeof(SettingsFixture), "MenuMousePosition"));
+
+        private static Vector2 MenuMousePosition(Event current) =>
+            fixtureMenu != null && menuPointer.HasValue ? GUIUtility.ScreenToGUIPoint(menuPointer.Value) : current.mousePosition;
+
+        private static IEnumerable<CodeInstruction> ReadWindowEventType(IEnumerable<CodeInstruction> instructions)
+        {
+            var body = Transpilers.MethodReplacer(instructions, AccessTools.PropertyGetter(typeof(Event), "type"),
+                AccessTools.Method(typeof(SettingsFixture), "WindowEventType"));
+            body = Transpilers.MethodReplacer(body, AccessTools.PropertyGetter(typeof(Event), "mousePosition"),
+                AccessTools.Method(typeof(SettingsFixture), "WindowPointer"));
+            foreach (var name in new[] { "GrabMouseControl", "HasMouseControl", "ReleaseMouseControl" })
+                body = Transpilers.MethodReplacer(body, AccessTools.Method(typeof(GUI), name),
+                    AccessTools.Method(typeof(SettingsFixture), name));
+            return body;
+        }
+
+        // A background GUI.Window declines native capture. Keep the same control ID across
+        // the posted down and up so GUI.DoControl can apply its normal hit test on release.
+        private static void GrabMouseControl(int id)
+        {
+            if (delivering) { fixtureMouseControl = id; report.Add("CAPTURE " + id); }
+            else nativeGrab(id);
+        }
+
+        private static bool HasMouseControl(int id) => delivering ? fixtureMouseControl == id :
+            nativeHas(id);
+
+        private static void ReleaseMouseControl()
+        {
+            if (delivering) fixtureMouseControl = 0;
+            else nativeRelease();
+        }
+
+        private static EventType WindowEventType(Event input)
+        {
+            var type = input.type;
+            if (delivering && !used && type == EventType.Ignore && input == Event.current)
+            {
+                // A scrolled-off control can still be laid out underneath the footer in
+                // screen coordinates. Unity should ignore the click outside its clip.
+                if ((pendingPhase == EventType.MouseDown || pendingPhase == EventType.MouseUp) &&
+                    !visibleClip().Contains(WindowPointer(input))) return EventType.Ignore;
+                return input.rawType;
+            }
+            return type;
+        }
+
+        private static Vector2 WindowPointer(Event input) => delivering && input == Event.current
+            ? GUIUtility.ScreenToGUIPoint(pendingScreen) : input.mousePosition;
+
+        private static void RecordUse(Event __instance)
+        {
+            if (delivering && __instance == Event.current)
+            {
+                used = true;
+                if (report.Count < 300)
+                    report.Add("USED " + new System.Diagnostics.StackTrace(2).GetFrame(0)?.GetMethod()?.Name);
+            }
+        }
+
         private static void ObserveWindow(Type type)
         {
             var draw = AccessTools.DeclaredMethod(type, "DoWindowContents");
-            if (draw != null) harmony.Patch(draw, prefix: Hook("CaptureSurface"));
+            if (draw != null) harmony.Patch(draw, prefix: Hook("CaptureSurface"), finalizer: Hook("RestoreWindowEvent"));
         }
 
-        private static void CaptureSurface(Window __instance, Rect __0)
+        private static void RestoreWindowEvent(Event __state)
         {
+            if (__state != null) { Event.current = __state; delivering = false; }
+        }
+
+        private static void CaptureSurface(Window __instance, Rect __0, out Event __state)
+        {
+            __state = null;
+            if (pending != null && __instance == pendingOwner)
+            {
+                __state = Event.current;
+                var input = pending;
+                pending = null;
+                delivering = true;
+                used = false;
+                Event.current = input;
+                Event.current.mousePosition = GUIUtility.ScreenToGUIPoint(pendingScreen);
+                Event.current.type = pendingPhase;
+                report.Add("WINDOW " + pendingPhase + " actual=" + Event.current.type + " raw=" + Event.current.rawType + " local=" + Event.current.mousePosition);
+                return;
+            }
             if (plan == null || delivering || Event.current.type != EventType.Repaint) return;
             string key = __instance is FloatMenu ? "menu" : __instance is Dialog_ModSettings ? "settings" : "work";
             windows[key] = __instance;
-            contentRects[__instance] = __0;
-            contentOrigins[__instance] = GUIUtility.GUIToScreenPoint(Vector2.zero);
         }
 
-        // Unity filters synthetic mouse phases inside GUI.Window on a background lane.
-        // Dispatch from root OnGUI with the addressed window's real content transform.
+        // Match the window from the prior repaint. Install input inside its normal draw
+        // callback, after Unity has assigned that window its IMGUI control IDs.
         private static void PostWindowEvent(Event posted)
         {
             string key = destination.StartsWith("menu:", StringComparison.Ordinal) ? "menu" : destination == "workHeader" ? "work" : "settings";
             if (!windows.TryGetValue(key, out var window) || !Find.WindowStack.Windows.Contains(window))
                 throw new InvalidOperationException("Visible window missing for " + destination);
-            Rect content = contentRects[window];
-            Vector2 origin = GUIUtility.ScreenToGUIPoint(contentOrigins[window]);
-            Vector2 screenPoint = posted.mousePosition;
-            var phase = posted.type;
-            Event original = Event.current;
-            delivering = true;
-            GUI.BeginGroup(new Rect(origin.x, origin.y, content.width, content.height));
-            try
-            {
-                Event.current = posted;
-                posted.mousePosition = GUIUtility.ScreenToGUIPoint(screenPoint);
-                posted.type = phase;
-                report.Add("WINDOW " + phase + " actual=" + posted.type + " local=" + posted.mousePosition);
-                window.DoWindowContents(content);
-            }
-            finally
-            {
-                Event.current = original;
-                GUI.EndGroup();
-                delivering = false;
-            }
+            pendingPhase = posted.type;
+            pendingScreen = posted.mousePosition;
+            pendingOwner = window;
+            pending = posted;
         }
 
         private static void WorkHeader(object __1, Rect __3)
@@ -230,15 +349,26 @@ namespace SpineSettingsFixture
             switch (key)
             {
                 case "dim": return (navigationAlpha < 0.75f).ToString();
-                case "hintText": return targets.Keys.Where(Visible).FirstOrDefault(k => k.StartsWith("label:Tip:"))?.Substring(6);
+                case "hintText":
+                    return targets.Keys.Where(k => k.StartsWith("label:Tip:") && Visible(k))
+                        .OrderByDescending(k => targets[k].Frame).FirstOrDefault()?.Substring(6);
                 case "window": return Window("Dialog_ModSettings").ToString();
-                case "menu": return Window("FloatMenu").ToString();
+                case "menu": return Find.WindowStack.Windows.Any(w => w is FloatMenu).ToString();
+                case "windows": return string.Join(",", Find.WindowStack.Windows.Select(w => w.GetType().Name));
                 case "mode": return mode;
                 case "query": return Str(Read(drawer, "_searchQuery"));
                 case "highlight": return Str(Read(drawer, "_highlightedSettingId"));
                 case "pulse":
                     return (Time.realtimeSinceStartup - Convert.ToSingle(Read(drawer, "_highlightStartedAt")) < 1.5f).ToString();
+                case "centered":
+                    var target = "row:" + Value("highlight");
+                    if (!Visible(target) || !Visible("list")) return "False";
+                    float distance = targets[target].Point.y - targets["list"].Point.y;
+                    report.Add("CENTER offset=" + distance);
+                    return (Math.Abs(distance) <= 18f).ToString();
                 case "tree": return Str(Read(drawer, "_showNavigation"));
+                case "scrollY": return Str(((Vector2)Read(drawer, "_scrollPosition")).y);
+                case "passiveNode": return Str(Read(Read(Read(drawer, "_navigation"), "PassiveFilter"), "Label"));
                 case "node": return Str(Read(Read(Read(drawer, "_navigation"), "Filter"), "Label"));
                 case "passive": return Str(Read(Read(Read(drawer, "_navigation"), "PassiveCategory"), "Label"));
                 case "selection": return Find.WorldSelector.NumSelectedObjects.ToString();
@@ -252,6 +382,7 @@ namespace SpineSettingsFixture
             __state = null;
             if (plan == null || Event.current.type != EventType.Repaint || Time.frameCount == frame) return;
             frame = Time.frameCount;
+            if (pending != null) { pending = null; Finish("ERROR target window missed its input pass"); return; }
             if (frame < nextFrame) return;
             try
             {
@@ -309,9 +440,16 @@ namespace SpineSettingsFixture
                 bool pass = verb == "read" || assertion.Length == 2 && actual == assertion[1];
                 report.Add((verb == "read" ? "OBSERVE " : pass ? "PASS " : "FAIL ") + line + " actual=" + actual);
             }
+            else if (verb == "pulse-duration")
+            {
+                float pulseStart = Convert.ToSingle(Read(drawer, "_highlightStartedAt"));
+                float age = Time.realtimeSinceStartup - pulseStart;
+                if (!string.IsNullOrEmpty(Value("highlight")) && age < 3f) return false;
+                report.Add((age >= 1.4f && age <= 1.8f ? "PASS " : "FAIL ") + "pulse-duration seconds=" + age);
+            }
             else if (verb == "snapshot")
             {
-                report.Add("STATE " + string.Join(" ", new[] { "window", "menu", "mode", "tree", "query", "node", "passive", "highlight", "rows" }.Select(k => k + "=" + Value(k))));
+                report.Add("STATE " + string.Join(" ", new[] { "window", "menu", "windows", "mode", "tree", "query", "node", "passive", "highlight", "rows" }.Select(k => k + "=" + Value(k))));
                 report.Add("TARGETS " + string.Join("|", targets.Keys.Where(Visible)));
             }
             else
@@ -325,6 +463,9 @@ namespace SpineSettingsFixture
                 else
                 {
                     Vector2 point = targets[destination].Point;
+                    if (destination == "hint" || destination.StartsWith("menu:", StringComparison.Ordinal))
+                        menuPointer = point;
+                    else menuPointer = null;
                     report.Add("POST " + line + " screen=" + point);
                     if (verb == "type")
                         foreach (char character in arg)
@@ -337,6 +478,8 @@ namespace SpineSettingsFixture
                             throw new FormatException("Unknown fixture verb " + verb);
                         var modifiers = verb == "alt" ? EventModifiers.Alt : verb == "ctrlshift" ? EventModifiers.Control | EventModifiers.Shift : EventModifiers.None;
                         int button = verb == "middle" ? 2 : 0;
+                        if (!waylith && destination == "workHeader")
+                            events.Enqueue(new Event { mousePosition = point, type = EventType.Repaint });
                         for (int count = 1; count <= (verb == "double" ? 2 : 1); count++)
                             foreach (EventType phase in new[] { EventType.MouseDown, EventType.MouseUp })
                                 events.Enqueue(new Event { button = button, modifiers = modifiers, clickCount = count, mousePosition = point, type = phase });
@@ -351,6 +494,8 @@ namespace SpineSettingsFixture
         {
             report.Add(status);
             File.WriteAllLines(FilePath("result"), report.ToArray());
+            pending = null;
+            pendingOwner = null;
             plan = null;
         }
     }

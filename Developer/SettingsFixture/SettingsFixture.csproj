@@ -12,4 +12,7 @@
     <RwtUseUnityImGui>true</RwtUseUnityImGui>
     <RwtUseUnityInputLegacy>true</RwtUseUnityInputLegacy>
   </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' != '1.7'">
+    <Compile Remove="SharedPreferencePage.cs" />
+  </ItemGroup>
 </Project>
