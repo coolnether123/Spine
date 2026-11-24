@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RwtIsRimWorldMod>true</RwtIsRimWorldMod>
+    <RwtUseWaylith Condition="'$(Configuration)' == '1.7'">true</RwtUseWaylith>
+    <TargetFramework Condition="'$(Configuration)' != '1.7'">net472</TargetFramework>
+    <TargetFramework Condition="'$(Configuration)' == '1.7'">net10.0</TargetFramework>
+    <DisableImplicitConfigurationDefines>true</DisableImplicitConfigurationDefines>
+    <AssemblyName>SpineSettingsFixture</AssemblyName>
+    <RootNamespace>SpineSettingsFixture</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <RwtUseHarmony>true</RwtUseHarmony>
+    <RwtUseUnityImGui>true</RwtUseUnityImGui>
+    <RwtUseUnityInputLegacy>true</RwtUseUnityInputLegacy>
+  </PropertyGroup>
+</Project>
