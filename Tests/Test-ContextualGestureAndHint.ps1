@@ -13,7 +13,7 @@ $baseHash = git -C $root rev-parse "a624ce6:$router"
 $currentHash = git -C $root hash-object --path=$router "$root/$router"
 Require ($baseHash -and $baseHash -eq $currentHash) 'Router differs from the base blob'
 $allFiles = Get-ChildItem "$root/Source" -File -Recurse -Filter *.cs
-Require (@($allFiles | Select-String -AllMatches -SimpleMatch 'CoolNether123.Spine.ContextualGesture' | ForEach-Object Matches).Count -eq 1) 'Gesture key must have a single owner'
+Require (@($allFiles | Select-String -AllMatches -Pattern 'CoolNether123\.Spine\.ContextualGesture' | ForEach-Object Matches).Count -eq 1) 'Gesture key must have a single owner'
 Require ($d.Contains('public string ContextualHintLabel { get; set; }')) 'Missing drawer hint'
 Require ([regex]::Matches($d,'(?m)^\s+DrawContextualHint\(').Count -eq 1) 'Expected one hint draw'
 $draw = [regex]::Match($d,'(?ms)^        public void Draw\(.*?^        }').Value
