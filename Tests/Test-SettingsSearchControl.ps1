@@ -32,11 +32,13 @@ public static class Mathf {
 }
 public static class GUI {
     public static Color color;
+    public static bool enabled = true;
+    public static int TextureDraws;
     public static string NextName, Focused;
     public static void SetNextControlName(string value) { NextName=value; }
     public static string GetNameOfFocusedControl() { return Focused; }
     public static void FocusControl(string value) { Focused=value; }
-    public static void DrawTexture(Rect rect, Texture2D texture) { }
+    public static void DrawTexture(Rect rect, Texture2D texture) { TextureDraws++; }
 }
 public static class Mouse { public static bool IsOver(Rect rect) { return false; } }
 public static class TooltipHandler { public static void TipRegion(Rect rect,string text) { } }
@@ -48,7 +50,7 @@ public static class Widgets {
     public static int ClearDraws;
     public static string TextField(Rect rect, string value) { InputRect=rect; return NextInput ?? value; }
     public static void Label(Rect rect,string value) { Labels.Add(value); }
-    public static bool ButtonInvisible(Rect rect) { ClearRect=rect; ClearDraws++; return Click.HasValue && rect.Contains(Click.Value); }
+    public static bool ButtonInvisible(Rect rect, bool doMouseoverSound) { ClearRect=rect; ClearDraws++; return GUI.enabled && Click.HasValue && rect.Contains(Click.Value); }
 }
 internal sealed class SettingsSearchFilter { internal string Text = ""; }
 '@ + $widget + @'
@@ -63,7 +65,12 @@ public static class SearchControlContract {
         GUI.color=new Color(.2f,.3f,.4f);
         Text.Anchor=TextAnchor.UpperLeft;
         widget.OnGUI(rect,()=>changes++,clear);
-        Require(Widgets.Labels.Contains("Search settings") && Widgets.ClearDraws==0,"empty unfocused field shows only the prompt");
+        Require(Widgets.Labels.Contains("Search settings") && GUI.TextureDraws==0,"empty unfocused field shows only the prompt");
+        Require(Widgets.ClearDraws==1 && GUI.enabled,"empty search reserves the clear button control ID without disabling the input");
+        Widgets.Click=Widgets.ClearRect.center;
+        widget.OnGUI(rect,()=>changes++,clear);
+        Require(clears==0 && Widgets.ClearDraws==2,"the empty clear slot does not intercept clicks");
+        Widgets.Click=null;
         Require(GUI.color.r==.2f && Text.Anchor==TextAnchor.UpperLeft,"drawing restores caller state");
         GUI.FocusControl(GUI.NextName);
         Widgets.Labels.Clear();
@@ -75,6 +82,7 @@ public static class SearchControlContract {
         Require(widget.filter.Text=="header" && changes==1,"typing retains normal input behavior");
         widget.OnGUI(rect,()=>changes++,clear);
         Require(Widgets.InputRect.xMax==Widgets.ClearRect.xMax && Widgets.ClearRect.xMax==rect.xMax,"clear sits inside the right edge of the field");
+        Require(Widgets.ClearDraws==5 && GUI.TextureDraws==1,"the button keeps its place in the control sequence and shows its icon only with text");
         Widgets.Click=new Vector2(Widgets.ClearRect.x-.1f,25);
         widget.OnGUI(rect,()=>changes++,clear);
         Require(clears==0 && widget.filter.Text=="header","clicking the input cannot clear search");
