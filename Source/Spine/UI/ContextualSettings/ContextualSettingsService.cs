@@ -142,9 +142,8 @@ namespace Spine.UI.ContextualSettings
 
             if (evt == null ||
                 evt.type != EventType.MouseDown ||
-                evt.button != 0 ||
-                !evt.alt ||
-                !visibleRect.Contains(evt.mousePosition))
+                !visibleRect.Contains(evt.mousePosition) ||
+                !ContextualGesturePolicy.Matches(SpineUiPreferenceStore.Gesture, evt.button, evt.alt, evt.control, evt.shift))
             {
                 return false;
             }
@@ -153,8 +152,8 @@ namespace Spine.UI.ContextualSettings
                 evt.mousePosition);
             var pointerEvent = new ContextualPointerEvent(
                 ContextualPointerEventType.MouseDown,
-                evt.button,
-                evt.alt,
+                0,
+                true,
                 screenMouse.x,
                 screenMouse.y);
 

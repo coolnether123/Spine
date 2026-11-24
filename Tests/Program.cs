@@ -18,6 +18,7 @@ namespace Spine.Tests
             Run("cache bounds eviction reset and accounting", TestBoundedCache);
             Run("semantic version and capability comparison", TestVersionCapabilities);
             Run("patch operation identities", TestPatchOperationIdentities);
+            Run("contextual gesture matching and stored-value fallback", TestGesture);
             Run("contextual Alt-left detection and rejection", TestContextualInput);
             Run("contextual hit rectangles use max-exclusive bounds", TestContextualHitRectBounds);
             Run("contextual overlap priority and duplicate binding", TestContextualOverlap);
@@ -38,6 +39,26 @@ namespace Spine.Tests
             Run("contextual tooltips never add hints", TestContextualTooltipComposition);
 
             return Finish();
+        }
+
+        private static void TestGesture()
+        {
+            foreach (ContextualGesture gesture in Enum.GetValues(typeof(ContextualGesture)))
+            for (int button = 0; button <= 2; button++)
+            for (int modifiers = 0; modifiers < 8; modifiers++)
+            {
+                bool expected = gesture == ContextualGesture.MiddleClick ? button == 2 && modifiers == 0 :
+                    button == 0 && (gesture == ContextualGesture.AltClick ? (modifiers & 1) != 0 : modifiers == 6);
+                Equal(expected, ContextualGesturePolicy.Matches(gesture, button,
+                    (modifiers & 1) != 0, (modifiers & 2) != 0, (modifiers & 4) != 0), "gesture matching");
+            }
+            Equal(ContextualGesture.AltClick, ContextualGesturePolicy.FromStored(-1), "negative preference");
+            Equal(ContextualGesture.AltClick, ContextualGesturePolicy.FromStored(3), "unknown preference");
+            Equal(ContextualGesture.CtrlShiftClick, ContextualGesturePolicy.FromStored(1), "stored shortcut");
+            Equal("CoolNether123.Spine.ViewMode.a.b", SpineUiPreferenceKeys.ViewMode("a.b"), "consumer key");
+            foreach (var mode in new[] { SettingsViewMode.Simple, SettingsViewMode.Advanced })
+                Equal(mode, SpineUiPreferenceKeys.DecodeViewMode(SpineUiPreferenceKeys.EncodeViewMode(mode)), "mode round trip");
+            Equal(SettingsViewMode.Simple, SpineUiPreferenceKeys.DecodeViewMode(7), "unknown mode");
         }
 
         private static void TestSettingsNavigation()

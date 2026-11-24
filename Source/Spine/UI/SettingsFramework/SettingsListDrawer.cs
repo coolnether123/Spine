@@ -2906,6 +2906,31 @@ namespace Spine.UI.SettingsFramework
     /// Small local search control so the settings framework does not depend on
     /// RimWorld's version-specific QuickSearchWidget API.
     /// </summary>
+    internal static class SpineUiPreferenceStore
+    {
+        internal static int GetInt(string key, int fallback)
+        {
+            try { return PlayerPrefs.GetInt(key, fallback); }
+            catch (Exception) { return fallback; }
+        }
+
+        internal static void SetInt(string key, int value)
+        {
+            try
+            {
+                PlayerPrefs.SetInt(key, value);
+                PlayerPrefs.Save();
+            }
+            catch (Exception) { /* Settings remain usable when preferences are unavailable. */ }
+        }
+
+        internal static ContextualGesture Gesture
+        {
+            get => ContextualGesturePolicy.FromStored(GetInt(SpineUiPreferenceKeys.Gesture, 0));
+            set => SetInt(SpineUiPreferenceKeys.Gesture, (int)value);
+        }
+    }
+
     internal sealed class SettingsSearchWidget
     {
         private static Texture2D _clearIcon;
