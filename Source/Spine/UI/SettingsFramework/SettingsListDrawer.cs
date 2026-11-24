@@ -420,6 +420,21 @@ namespace Spine.UI.SettingsFramework
 
         private Rect DrawPrimaryNavigation(Rect rect, List<SettingsFilterDefinition> categories)
         {
+            Color savedColor = GUI.color;
+            try
+            {
+                if (!LegacyBcl.IsNullOrWhiteSpace(_searchQuery))
+                    GUI.color = new Color(savedColor.r, savedColor.g, savedColor.b, savedColor.a * 0.55f);
+                return DrawPrimaryNavigationControls(rect, categories);
+            }
+            finally
+            {
+                GUI.color = savedColor;
+            }
+        }
+
+        private Rect DrawPrimaryNavigationControls(Rect rect, List<SettingsFilterDefinition> categories)
+        {
             float navigationWidth = SettingsPrimaryNavigation.SidebarWidth(rect.width);
             if (navigationWidth == 0f)
             {
@@ -1990,7 +2005,8 @@ namespace Spine.UI.SettingsFramework
             SettingsViewMode viewMode,
             bool useSearch)
         {
-            return BuildVisibleSettings(settingsObject, viewMode, useSearch, _toolbarFilter, _navigation.Filter, false);
+            return BuildVisibleSettings(settingsObject, viewMode, useSearch, _toolbarFilter,
+                useSearch && _showNavigation ? null : _navigation.Filter, false);
         }
 
         private List<SettingDefinition> BuildVisibleSettings(
