@@ -283,8 +283,22 @@ consumer.
 
 ## 2026-11-24 settings candidate
 
-The S0 pure suite passed 21 contracts and 269 assertions. After the gesture
-and hint changes, the pure suite passed 23 contracts and 357 assertions.
-The seven source-based PowerShell contracts passed at S2 through
-`Check-Local.ps1`. Binary builds, final contract counts and live results
-are tracked on the build task.
+The final pure suite passed 23 contracts and 360 assertions. All nine
+PowerShell contracts passed, including the 1.0 binary check and BWT's
+five-argument `DrawSectionHeader` binding. The 1.6 assembly comparison
+found only the specified public additions. All ten capability values
+matched the base. BWT's 28 shared files matched the mirror contract, and
+both BWT 1.6 variants compiled.
+
+Spine built for 1.0 and 1.6. The 1.7 compile failed because its reference
+assemblies omit `UnityEngine.PlayerPrefs`. The installed runtime also
+lacks the type. The 0.18 compile depot lacked its pinned assembly.
+Compiling with the preserved runtime assembly instead reproduced the same
+`Widgets.DrawLightHighlight` error on the candidate and the S0 baseline.
+
+On 1.6, the supported BWT External and standalone Spine combination
+reached a colony with the existing consumer binaries. Forcing BWT Embedded
+alongside standalone Spine triggered the BWT provider error. The three-row
+Task Break and seven-row SOS2 Weapon Readouts pages passed visual checks.
+Several interactive checks remain open, including contextual arrival and
+preference persistence. The candidate has not cleared the release gates.
