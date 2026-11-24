@@ -112,3 +112,12 @@ manager/logging systems.
 
 Enum presentation is consumer-supplied through `EnumLabelProvider` and
 `EnumDescriptionProvider`, avoiding global translation-key collisions.
+
+## Settings navigation
+
+Spine remembers Simple or Advanced per mod across restarts. Mods that supply
+their own view-mode callbacks control that preference. Click the shortcut hint
+below the list to change the shared contextual click. Advanced pages can opt
+into a tree by marking category filters with `Spine.Settings.PrimaryNavigation`
+and listing their IDs in a child's `NavigationParentIds`. Search spans tree
+sections and still respects the toolbar filter.

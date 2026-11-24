@@ -2967,10 +2967,6 @@ namespace Spine.UI.SettingsFramework
         }
     }
 
-    /// <summary>
-    /// Small local search control so the settings framework does not depend on
-    /// RimWorld's version-specific QuickSearchWidget API.
-    /// </summary>
     internal static class SpineUiPreferenceStore
     {
         internal static int GetInt(string key, int fallback)
@@ -2996,6 +2992,10 @@ namespace Spine.UI.SettingsFramework
         }
     }
 
+    /// <summary>
+    /// Small local search control so the settings framework does not depend on
+    /// RimWorld's version-specific QuickSearchWidget API.
+    /// </summary>
     internal sealed class SettingsSearchWidget
     {
         private static Texture2D _clearIcon;

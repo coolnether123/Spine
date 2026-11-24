@@ -359,6 +359,9 @@ namespace Spine.Tests
             Require(!new SpineApiDescriptor("example", largePreview, SpineCapability.BoundedCaches)
                 .Supports(laterPreview, SpineCapability.BoundedCaches),
                 "capability negotiation rejects a newer numeric prerelease requirement");
+            Equal(10, Enum.GetNames(typeof(SpineCapability)).Length, "capability inventory");
+            Equal(0UL, (ulong)SpineCapability.None, "empty capability");
+            Equal(1UL << 10, (ulong)SpineCapability.FluentTranspilers, "reserved capability");
             Equal(1UL << 2, (ulong)SpineCapability.BoundedCaches,
                 "bounded-cache capability id is stable");
             Equal(1UL << 8, (ulong)SpineCapability.Settings,
@@ -415,7 +418,7 @@ namespace Spine.Tests
                 runtime.Descriptor.ApiId,
                 "runtime facade API id");
             Equal(
-                new SemanticVersion(1, 1, 0),
+                new SemanticVersion(1, 2, 0),
                 runtime.Descriptor.Version,
                 "settings-page capability runtime version");
             Require(

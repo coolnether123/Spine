@@ -280,3 +280,11 @@ gameplay consumers loaded together, retained distinct Harmony ownership, and
 completed save/reload checks in UI/content, performance, and Multiplayer
 stacks. Spine installed no gameplay patches beyond services acquired by a
 consumer.
+
+## 2026-11-24 settings candidate
+
+The S0 pure suite passed 21 contracts and 269 assertions. After the gesture
+and hint changes, the pure suite passed 23 contracts and 357 assertions.
+The seven source-based PowerShell contracts passed at S2 through
+`Check-Local.ps1`. Binary builds, final contract counts and live results
+are tracked on the build task.

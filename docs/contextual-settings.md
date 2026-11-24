@@ -30,7 +30,7 @@ settings page, scrolls the resolved row into view, and briefly highlights that
 row. It never creates a temporary contextual filter. Hidden, renamed, or
 unavailable targets fail to the same safe root behavior.
 
-Bindings are recorded only while their UI is drawn. Alt-left-click is resolved
+Bindings are recorded only while their UI is drawn. The selected shortcut is resolved
 in screen coordinates so rectangles from nested GUI groups and different
 windows compare correctly. Exact targets outrank groups and roots, then explicit
 priority and stable registration order break ties. Spine consumes the event,
@@ -43,7 +43,7 @@ an existing feature tooltip once. Spine does not append or register an
 "Alt-click" hint over gameplay UI. The convention is documented in mod
 documentation instead of repeated across world labels, overlays, and
 controls. The older hint fields remain binary-compatible but are presentation
-no-ops in the current 1.1 capability. Existing consumers may continue
+no-ops in the current capability. Existing consumers may continue
 negotiating the 1.0 minimum; the additive helpers are available when
 `SpineCapability.ContextualSettings` is present.
 
@@ -65,6 +65,24 @@ exposes the already-associated contextual-settings lease, so consumers do not
 repeat drawer construction or a second acquisition. Direct
 `SpineApi.ContextualSettings.Acquire` remains available for nonstandard pages
 and backward compatibility.
+
+## Shortcut and arrival
+
+The line below the settings list shows the current shortcut. Click it to choose
+Alt-click (default), Ctrl+Shift-click, or Middle-click. Unity PlayerPrefs shares
+this choice across mods. A consumer with its own input route can call
+`ContextualSettingsInput.IsOpenSettingsClick(evt)` before consuming the event.
+
+In `ConfigureDrawer`, set `drawer.ContextualHintLabel` to override the line.
+Include `{0}` for the gesture name and menu, omit it for static text, or set
+the label to null or empty to hide it. Short pages hide the line when it would
+leave less than three rows of vertical space.
+
+Arrival clears the search and centers the exact row, its fallback group, or the
+settings root if neither is available. An advanced-only destination opens
+Advanced when the page supports it. Arrival preserves an existing Advanced
+view. The tree shows the destination for navigation without filtering out the
+rest of the list.
 
 ## Better Work Tab migration
 
