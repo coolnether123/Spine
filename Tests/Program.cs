@@ -18,6 +18,7 @@ namespace Spine.Tests
             Run("cache bounds eviction reset and accounting", TestBoundedCache);
             Run("semantic version and capability comparison", TestVersionCapabilities);
             Run("patch operation identities", TestPatchOperationIdentities);
+            Run("settings hint reserves space only when useful and is not a row", TestHint);
             Run("contextual gesture matching and stored-value fallback", TestGesture);
             Run("contextual Alt-left detection and rejection", TestContextualInput);
             Run("contextual hit rectangles use max-exclusive bounds", TestContextualHitRectBounds);
@@ -39,6 +40,21 @@ namespace Spine.Tests
             Run("contextual tooltips never add hints", TestContextualTooltipComposition);
 
             return Finish();
+        }
+
+        private static void TestHint()
+        {
+            Equal(0f, ContextualHintPolicy.ReservedHeight(null, 500, 32), "absent hint");
+            Equal(26f, ContextualHintPolicy.ReservedHeight("x", 500, 32), "visible hint");
+            Equal(0f, ContextualHintPolicy.ReservedHeight("x", 121, 32), "short list");
+            Equal(26f, ContextualHintPolicy.ReservedHeight("x", 122, 32), "exact fit");
+            Require(ContextualHintPolicy.IsInteractive("a {0} b"), "gesture menu");
+            Require(!ContextualHintPolicy.IsInteractive("a b"), "static hint");
+            Equal("Tip: Alt-click x {1}", ContextualHintPolicy.Format("Tip: {0} x {1}", "Alt-click"), "literal replacement");
+            var hierarchy = new SettingsHierarchy(new[] { "a", "b", "c" }.Select(id =>
+                new SettingDefinition { Id = id, Type = SettingType.Bool }).ToList());
+            Equal(3, hierarchy.SettingCount, "only definitions count as rows");
+            Require(!SettingsPresentationPolicy.ShowSearch(hierarchy.SettingCount), "compact list");
         }
 
         private static void TestGesture()

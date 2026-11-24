@@ -182,6 +182,13 @@ namespace Spine.UI.SettingsFramework
         /// </summary>
         public string AllSettingsFilterLabel { get; set; } = "All settings";
 
+        /// <summary>One line under the settings list. Null or empty draws nothing.
+        /// {0} displays the current gesture name and makes the line open the gesture menu.</summary>
+        public string ContextualHintLabel { get; set; }
+        internal string ContextualHintTooltip { get; set; } = "Click to change this shortcut. Your choice applies to every mod that uses SpineLib. Pick another option if Alt-click is taken by your desktop (some Linux desktops use it to move windows) or by another mod.";
+        internal string ContextualGestureCurrentFormat { get; set; } = "{0} (current)";
+        internal string[] ContextualGestureLabels { get; set; } = new[] { "Alt-click", "Ctrl+Shift-click", "Middle-click" };
+
         /// <summary>Optional import/export actions shown below the settings list.</summary>
         public SettingsImportExportActions ImportExportActions { get; set; }
 
@@ -317,6 +324,9 @@ namespace Spine.UI.SettingsFramework
             bool drawFooter = ImportExportActions?.HasAnyAction == true;
             float footerSpace = drawFooter ? FooterHeight + 8f : 0f;
             Rect listRect = new Rect(rect.x, listStartY, rect.width, rect.height - (listStartY - rect.y) - footerSpace);
+            float hintSpace = ContextualHintPolicy.ReservedHeight(ContextualHintLabel, listRect.height, RowHeight);
+            listRect.height -= hintSpace;
+            float listBottom = listRect.yMax;
             List<SettingsFilterDefinition> categories = PrimaryCategories();
             // Opted-in pages use one borderless presentation in both modes; only Advanced adds the tree.
             _showNavigation = _navigation.ApplyPresentation(viewMode, categories.Count > 0, Filters);
@@ -342,9 +352,50 @@ namespace Spine.UI.SettingsFramework
                 _hoveredColorPreviewObservedThisDraw = false;
             }
 
+            if (hintSpace > 0f)
+                DrawContextualHint(new Rect(rect.x, listBottom + ContextualHintPolicy.Gap, rect.width, ContextualHintPolicy.Height));
+
             if (drawFooter)
             {
                 DrawImportExportFooter(new Rect(rect.x, rect.yMax - FooterHeight, rect.width, FooterHeight));
+            }
+        }
+
+        private void DrawContextualHint(Rect rect)
+        {
+            var font = Text.Font;
+            var anchor = Text.Anchor;
+            bool wrap = Text.WordWrap;
+            Color color = GUI.color;
+            try
+            {
+                var current = SpineUiPreferenceStore.Gesture;
+                bool interactive = ContextualHintPolicy.IsInteractive(ContextualHintLabel);
+                float shade = interactive && Mouse.IsOver(rect) ? 0.85f : 0.62f;
+                GUI.color = new Color(shade, shade, shade);
+                Text.Font = GameFont.Tiny;
+                Text.Anchor = TextAnchor.MiddleLeft;
+                Text.WordWrap = false;
+                Widgets.Label(rect, ContextualHintPolicy.Format(ContextualHintLabel, ContextualGestureLabels[(int)current]));
+                if (!interactive) return;
+                TooltipHandler.TipRegion(rect, ContextualHintTooltip);
+                if (!Widgets.ButtonInvisible(rect)) return;
+                var options = new List<FloatMenuOption>();
+                for (int i = 0; i < ContextualGestureLabels.Length; i++)
+                {
+                    var gesture = (ContextualGesture)i;
+                    string label = ContextualGestureLabels[i];
+                    if (gesture == current) label = ContextualHintPolicy.Format(ContextualGestureCurrentFormat, label);
+                    options.Add(new FloatMenuOption(label, () => SpineUiPreferenceStore.Gesture = gesture));
+                }
+                Find.WindowStack.Add(new FloatMenu(options));
+            }
+            finally
+            {
+                Text.Font = font;
+                Text.Anchor = anchor;
+                Text.WordWrap = wrap;
+                GUI.color = color;
             }
         }
 

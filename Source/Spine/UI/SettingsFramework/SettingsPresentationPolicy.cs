@@ -31,6 +31,21 @@ namespace Spine.UI.SettingsFramework
             value == 1 ? SettingsViewMode.Advanced : SettingsViewMode.Simple;
     }
 
+    internal static class ContextualHintPolicy
+    {
+        internal const float Height = 22f;
+        internal const float Gap = 4f;
+        internal const int MinimumListRows = 3;
+        internal const string GestureToken = "{0}";
+
+        internal static float ReservedHeight(string label, float listHeight, float rowHeight) =>
+            !string.IsNullOrEmpty(label) && listHeight - (Height + Gap) >= MinimumListRows * rowHeight
+                ? Height + Gap : 0f;
+        internal static bool IsInteractive(string label) => label != null && label.Contains(GestureToken);
+        internal static string Format(string label, string gestureName) =>
+            (label ?? string.Empty).Replace(GestureToken, gestureName);
+    }
+
     internal static class SettingsPresentationPolicy
     {
         internal const int MinimumSettingsForSearch = 5;

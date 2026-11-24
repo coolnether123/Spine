@@ -119,6 +119,14 @@ namespace Spine.UI.SettingsFramework
             var drawer = new SettingsListDrawer(
                 new SettingsHierarchy(definitions))
             {
+                ContextualHintLabel = Translate("Spine_Settings_UI_ContextualHint", "Tip: {0} anything this mod shows in game to jump straight to its setting."),
+                ContextualHintTooltip = Translate("Spine_Settings_UI_ContextualHint_Tooltip", "Click to change this shortcut. Your choice applies to every mod that uses SpineLib. Pick another option if Alt-click is taken by your desktop (some Linux desktops use it to move windows) or by another mod."),
+                ContextualGestureCurrentFormat = Translate("Spine_Settings_UI_Gesture_Current", "{0} (current)"),
+                ContextualGestureLabels = new[] {
+                    Translate("Spine_Settings_UI_Gesture_AltClick", "Alt-click"),
+                    Translate("Spine_Settings_UI_Gesture_CtrlShiftClick", "Ctrl+Shift-click"),
+                    Translate("Spine_Settings_UI_Gesture_MiddleClick", "Middle-click")
+                },
                 RowHeight = pageOptions.RowHeight,
                 SimpleLabel = Translate("Spine_Settings_UI_Simple", "Simple"),
                 AdvancedLabel = Translate(
