@@ -69,8 +69,8 @@ and backward compatibility.
 ## Shortcut and arrival
 
 The line below the settings list shows the current shortcut. Click it to choose
-Alt-click (default), Ctrl+Shift-click, or Middle-click. Unity PlayerPrefs shares
-this choice across mods. A consumer with its own input route can call
+Alt-click (default), Ctrl+Shift-click, or Middle-click. Spine shares this choice across mods in
+`CoolNether123.Spine.Preferences.xml` in the active profile's Config folder. A consumer with its own input route can call
 `ContextualSettingsInput.IsOpenSettingsClick(evt)` before consuming the event.
 
 In `ConfigureDrawer`, set `drawer.ContextualHintLabel` to override the line.
