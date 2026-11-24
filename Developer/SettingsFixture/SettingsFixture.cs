@@ -30,11 +30,9 @@ namespace SpineSettingsFixture
         private static bool waylith;
         private static float navigationAlpha;
         private static readonly Dictionary<string, Window> windows = new Dictionary<string, Window>();
-        private static bool delivering, used;
-        private static Event pending;
-        private static EventType pendingPhase;
-        private static Vector2 pendingScreen;
-        private static Window pendingOwner;
+        private static readonly Dictionary<Window, Rect> contentRects = new Dictionary<Window, Rect>();
+        private static readonly Dictionary<Window, Vector2> contentOrigins = new Dictionary<Window, Vector2>();
+        private static bool delivering;
         private static object drawer;
         private static string mode, destination;
         private static int frame, nextFrame, deadline;
@@ -76,14 +74,6 @@ namespace SpineSettingsFixture
                 waylith = adapter != null;
                 nativeQueue = waylith ? AccessTools.Method(adapter, "Queue") : null;
                 if (waylith && nativeQueue == null) throw new MissingMethodException("IMGUI input queue");
-                if (!waylith)
-                {
-                    // Background Unity windows report Ignore even for an addressed mouse event.
-                    // Let the engine's normal controls hit-test its raw phase and consume it.
-                    foreach (var method in new[] { "DoControl", "HandleTextFieldEventForDesktop" })
-                        harmony.Patch(AccessTools.Method(typeof(GUI), method), transpiler: Hook("ReadWindowEventType"));
-                    harmony.Patch(AccessTools.Method(typeof(Event), "Use"), prefix: Hook("RecordUse"));
-                }
                 var headers = AccessTools.TypeByName("Better_Work_Tab.UI.Headers.WorkTabHeaderRenderer");
                 if (headers != null)
                     harmony.Patch(AccessTools.Method(headers, "DrawStandardHeaderColumn"), prefix: Hook("WorkHeader"));
@@ -105,66 +95,49 @@ namespace SpineSettingsFixture
             }
         }
 
-        private static IEnumerable<CodeInstruction> ReadWindowEventType(IEnumerable<CodeInstruction> instructions) =>
-            Transpilers.MethodReplacer(instructions, AccessTools.PropertyGetter(typeof(Event), "type"),
-                AccessTools.Method(typeof(SettingsFixture), "WindowEventType"));
-
-        private static EventType WindowEventType(Event input)
-        {
-            var type = input.type;
-            if (delivering && !used && type == EventType.Ignore && input == Event.current)
-                return input.rawType;
-            return type;
-        }
-
-        private static void RecordUse(Event __instance)
-        {
-            if (delivering && __instance == Event.current) used = true;
-        }
-
         private static void ObserveWindow(Type type)
         {
             var draw = AccessTools.DeclaredMethod(type, "DoWindowContents");
-            if (draw != null) harmony.Patch(draw, prefix: Hook("CaptureSurface"), finalizer: Hook("RestoreWindowEvent"));
+            if (draw != null) harmony.Patch(draw, prefix: Hook("CaptureSurface"));
         }
 
-        private static void RestoreWindowEvent(Event __state)
+        private static void CaptureSurface(Window __instance, Rect __0)
         {
-            if (__state != null) { Event.current = __state; delivering = false; }
-        }
-
-        private static void CaptureSurface(Window __instance, Rect __0, out Event __state)
-        {
-            __state = null;
-            if (pending != null && __instance == pendingOwner)
-            {
-                __state = Event.current;
-                var input = pending;
-                pending = null;
-                delivering = true;
-                used = false;
-                Event.current = input;
-                Event.current.mousePosition = GUIUtility.ScreenToGUIPoint(pendingScreen);
-                Event.current.type = pendingPhase;
-                report.Add("WINDOW " + pendingPhase + " actual=" + Event.current.type + " raw=" + Event.current.rawType + " local=" + Event.current.mousePosition);
-                return;
-            }
             if (plan == null || delivering || Event.current.type != EventType.Repaint) return;
             string key = __instance is FloatMenu ? "menu" : __instance is Dialog_ModSettings ? "settings" : "work";
             windows[key] = __instance;
+            contentRects[__instance] = __0;
+            contentOrigins[__instance] = GUIUtility.GUIToScreenPoint(Vector2.zero);
         }
 
-        // Match the window from the prior repaint. Install input inside its normal draw
-        // callback, after Unity has assigned that window its IMGUI control IDs.
+        // Unity filters synthetic mouse phases inside GUI.Window on a background lane.
+        // Dispatch from root OnGUI with the addressed window's real content transform.
         private static void PostWindowEvent(Event posted)
         {
             string key = destination.StartsWith("menu:", StringComparison.Ordinal) ? "menu" : destination == "workHeader" ? "work" : "settings";
             if (!windows.TryGetValue(key, out var window) || !Find.WindowStack.Windows.Contains(window))
                 throw new InvalidOperationException("Visible window missing for " + destination);
-            pendingPhase = posted.type;
-            pendingScreen = posted.mousePosition;
-            pendingOwner = window;
-            pending = posted;
+            Rect content = contentRects[window];
+            Vector2 origin = GUIUtility.ScreenToGUIPoint(contentOrigins[window]);
+            Vector2 screenPoint = posted.mousePosition;
+            var phase = posted.type;
+            Event original = Event.current;
+            delivering = true;
+            GUI.BeginGroup(new Rect(origin.x, origin.y, content.width, content.height));
+            try
+            {
+                Event.current = posted;
+                posted.mousePosition = GUIUtility.ScreenToGUIPoint(screenPoint);
+                posted.type = phase;
+                report.Add("WINDOW " + phase + " actual=" + posted.type + " local=" + posted.mousePosition);
+                window.DoWindowContents(content);
+            }
+            finally
+            {
+                Event.current = original;
+                GUI.EndGroup();
+                delivering = false;
+            }
         }
 
         private static void WorkHeader(object __1, Rect __3)
@@ -279,7 +252,6 @@ namespace SpineSettingsFixture
             __state = null;
             if (plan == null || Event.current.type != EventType.Repaint || Time.frameCount == frame) return;
             frame = Time.frameCount;
-            if (pending != null) { pending = null; Finish("ERROR target window missed its input pass"); return; }
             if (frame < nextFrame) return;
             try
             {
@@ -379,8 +351,6 @@ namespace SpineSettingsFixture
         {
             report.Add(status);
             File.WriteAllLines(FilePath("result"), report.ToArray());
-            pending = null;
-            pendingOwner = null;
             plan = null;
         }
     }
