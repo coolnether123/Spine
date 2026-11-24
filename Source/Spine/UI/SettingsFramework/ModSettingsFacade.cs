@@ -158,6 +158,7 @@ namespace Spine.UI.SettingsFramework
                     drawer,
                     settingsObject);
             return new ModSettingsPage(
+                consumerId,
                 drawer,
                 settingsObject,
                 writeSettings,
@@ -225,10 +226,13 @@ namespace Spine.UI.SettingsFramework
             private readonly object settingsObject;
             private readonly Action writeSettings;
             private readonly ModSettingsPageOptions options;
+            private readonly string viewModeKey;
+            private SettingsViewMode storedViewMode;
             private SettingsViewMode viewMode;
             private IContextualSettingsLease contextualSettings;
 
             internal ModSettingsPage(
+                string consumerId,
                 SettingsListDrawer drawer,
                 object settingsObject,
                 Action writeSettings,
@@ -240,7 +244,11 @@ namespace Spine.UI.SettingsFramework
                 this.writeSettings = writeSettings;
                 this.contextualSettings = contextualSettings;
                 this.options = options;
-                viewMode = SettingsViewMode.Simple;
+                viewModeKey = SpineUiPreferenceKeys.ViewMode(consumerId);
+                storedViewMode = options.ReadViewMode == null || options.WriteViewMode == null
+                    ? SpineUiPreferenceKeys.DecodeViewMode(SpineUiPreferenceStore.GetInt(viewModeKey, 0))
+                    : SettingsViewMode.Simple;
+                viewMode = options.ReadViewMode == null ? storedViewMode : SettingsViewMode.Simple;
             }
 
             public IContextualSettingsLease ContextualSettings =>
@@ -260,6 +268,12 @@ namespace Spine.UI.SettingsFramework
                     settingsObject,
                     ref activeViewMode,
                     writeSettings);
+                if (options.WriteViewMode == null && activeViewMode != storedViewMode &&
+                    (activeViewMode == SettingsViewMode.Simple || activeViewMode == SettingsViewMode.Advanced))
+                {
+                    SpineUiPreferenceStore.SetInt(viewModeKey, SpineUiPreferenceKeys.EncodeViewMode(activeViewMode));
+                    storedViewMode = activeViewMode;
+                }
                 viewMode = activeViewMode;
                 options.WriteViewMode?.Invoke(settingsObject, activeViewMode);
                 options.ScrollPosition = drawer.ScrollPosition;

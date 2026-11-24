@@ -252,13 +252,11 @@ namespace Spine.UI.SettingsFramework
             _pendingFocusSettingId = plan.TargetId;
             _highlightedSettingId = null;
             _pendingContextViewMode =
-                !SettingsPresentationPolicy.ShowViewModes(
+                SettingsPresentationPolicy.ShowViewModes(
                     _hierarchy.SettingCount,
-                    _hierarchy.AdvancedOnlySettingCount)
-                    ? SettingsViewMode.All
-                    : plan.UseSimpleView
-                        ? SettingsViewMode.Simple
-                        : SettingsViewMode.Advanced;
+                    _hierarchy.AdvancedOnlySettingCount) && !plan.UseSimpleView
+                    ? SettingsViewMode.Advanced
+                    : (SettingsViewMode?)null;
         }
 
         /// <summary>
