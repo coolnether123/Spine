@@ -290,9 +290,8 @@ found only the specified public additions. All ten capability values
 matched the base. BWT's 28 shared files matched the mirror contract, and
 both BWT 1.6 variants compiled.
 
-Spine built for 1.0 and 1.6. The 1.7 compile failed because its reference
-assemblies omit `UnityEngine.PlayerPrefs`. The installed runtime also
-lacks the type. The 0.18 compile depot lacked its pinned assembly.
+Spine built for 1.0, 1.6 and 1.7 after moving UI preferences into the
+profile Config folder. The 0.18 compile depot lacked its pinned assembly.
 Compiling with the preserved runtime assembly instead reproduced the same
 `Widgets.DrawLightHighlight` error on the candidate and the S0 baseline.
 
@@ -300,5 +299,15 @@ On 1.6, the supported BWT External and standalone Spine combination
 reached a colony with the existing consumer binaries. Forcing BWT Embedded
 alongside standalone Spine triggered the BWT provider error. The three-row
 Task Break and seven-row SOS2 Weapon Readouts pages passed visual checks.
-Several interactive checks remain open, including contextual arrival and
-preference persistence. The candidate has not cleared the release gates.
+On 1.6 and 1.7 the separate developer fixture typed a search query,
+opened the hostile color setting, and verified Advanced in a fresh process
+using the same preferences XML. A separate six-check test covered malformed
+XML and writes by standalone and Embedded. On 1.7, selecting Middle-click
+changed the hint, persisted through restart, and disabled Alt.
+
+Faction Lens also selected the hostile world object on Alt-click and
+rejected Middle-click. With BWT External loaded, its search patch ran BWT
+visibility predicates on the Faction Lens settings object and logged an
+InvalidCastException. BWT Embedded search dimmed the navigation tree, but
+the 1.6 fixture did not establish Headers selection, restoration or work
+header arrival. These live gates remain open.
