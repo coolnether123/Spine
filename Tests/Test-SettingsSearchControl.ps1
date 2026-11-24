@@ -74,7 +74,7 @@ public static class SearchControlContract {
         Widgets.NextInput=null;
         Require(widget.filter.Text=="header" && changes==1,"typing retains normal input behavior");
         widget.OnGUI(rect,()=>changes++,clear);
-        Require(Widgets.InputRect.xMax==Widgets.ClearRect.x && Widgets.ClearRect.xMax==rect.xMax,"input and clear hit areas are disjoint and bounded");
+        Require(Widgets.InputRect.xMax==Widgets.ClearRect.xMax && Widgets.ClearRect.xMax==rect.xMax,"clear sits inside the right edge of the field");
         Widgets.Click=new Vector2(Widgets.ClearRect.x-.1f,25);
         widget.OnGUI(rect,()=>changes++,clear);
         Require(clears==0 && widget.filter.Text=="header","clicking the input cannot clear search");

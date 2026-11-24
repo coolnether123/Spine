@@ -9,7 +9,7 @@
   <Spine_Settings_UI_ResetToDefault>Reset to default</Spine_Settings_UI_ResetToDefault>
   <Spine_Settings_UI_EditColor>Edit</Spine_Settings_UI_EditColor>
   <Spine_Settings_UI_ContextualHint>Tip: {0} anything this mod shows in game to jump straight to its setting.</Spine_Settings_UI_ContextualHint>
-  <Spine_Settings_UI_ContextualHint_Tooltip>Click to change this shortcut. Your choice applies to every mod that uses SpineLib. Pick another option if Alt-click is taken by your desktop (some Linux desktops use it to move windows) or by another mod.</Spine_Settings_UI_ContextualHint_Tooltip>
+  <Spine_Settings_UI_ContextualHint_Tooltip>Click to change this shortcut. Pick another option if Alt-click is taken by your desktop (some Linux desktops use it to move windows) or by another mod.</Spine_Settings_UI_ContextualHint_Tooltip>
   <Spine_Settings_UI_Gesture_AltClick>Alt-click</Spine_Settings_UI_Gesture_AltClick>
   <Spine_Settings_UI_Gesture_CtrlShiftClick>Ctrl+Shift-click</Spine_Settings_UI_Gesture_CtrlShiftClick>
   <Spine_Settings_UI_Gesture_MiddleClick>Middle-click</Spine_Settings_UI_Gesture_MiddleClick>

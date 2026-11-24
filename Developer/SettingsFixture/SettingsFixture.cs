@@ -306,10 +306,10 @@ namespace SpineSettingsFixture
         }
 
         private static void BeginDraw(object __instance) { drawing = true; drawer = __instance; }
-        private static void EndDraw() { drawing = false; }
+        private static void EndDraw(object __2) { mode = Str(__2); drawing = false; }
         private static void BeginNavigation() { navigation = true; }
         private static void EndNavigation() { navigation = false; }
-        private static void Hint(Rect rect) => Mark("hint", rect.center);
+        private static void Hint(Rect rect) => Mark("hint", new Vector2(rect.x + 12f, rect.center.y));
         private static void Toggle(Rect rect, object __1)
         {
             mode = Str(__1);
@@ -359,7 +359,7 @@ namespace SpineSettingsFixture
                 case "query": return Str(Read(drawer, "_searchQuery"));
                 case "highlight": return Str(Read(drawer, "_highlightedSettingId"));
                 case "pulse":
-                    return (Time.realtimeSinceStartup - Convert.ToSingle(Read(drawer, "_highlightStartedAt")) < 1.5f).ToString();
+                    return (Time.realtimeSinceStartup - Convert.ToSingle(Read(drawer, "_highlightStartedAt")) < 2.5f).ToString();
                 case "centered":
                     var target = "row:" + Value("highlight");
                     if (!Visible(target) || !Visible("list")) return "False";
@@ -440,12 +440,21 @@ namespace SpineSettingsFixture
                 bool pass = verb == "read" || assertion.Length == 2 && actual == assertion[1];
                 report.Add((verb == "read" ? "OBSERVE " : pass ? "PASS " : "FAIL ") + line + " actual=" + actual);
             }
+            else if (verb == "capture-pulse")
+            {
+                float age = Time.realtimeSinceStartup - Convert.ToSingle(Read(drawer, "_highlightStartedAt"));
+                if (age < 0.7f) return false;
+                if (age > 2f || string.IsNullOrEmpty(Value("highlight"))) throw new InvalidOperationException("Missed visible pulse");
+                AccessTools.Method(AccessTools.TypeByName("RimWorldAgent.Runtime.AgentCaptureService"), "Capture")
+                    .Invoke(null, new object[] { "arrival-mid-pulse" });
+                report.Add("CAPTURE pulse age=" + age);
+            }
             else if (verb == "pulse-duration")
             {
                 float pulseStart = Convert.ToSingle(Read(drawer, "_highlightStartedAt"));
                 float age = Time.realtimeSinceStartup - pulseStart;
                 if (!string.IsNullOrEmpty(Value("highlight")) && age < 3f) return false;
-                report.Add((age >= 1.4f && age <= 1.8f ? "PASS " : "FAIL ") + "pulse-duration seconds=" + age);
+                report.Add((age >= 2.4f && age <= 2.85f ? "PASS " : "FAIL ") + "pulse-duration seconds=" + age);
             }
             else if (verb == "snapshot")
             {

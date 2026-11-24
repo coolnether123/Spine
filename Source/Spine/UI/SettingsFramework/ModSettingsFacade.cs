@@ -120,7 +120,7 @@ namespace Spine.UI.SettingsFramework
                 new SettingsHierarchy(definitions))
             {
                 ContextualHintLabel = Translate("Spine_Settings_UI_ContextualHint", "Tip: {0} anything this mod shows in game to jump straight to its setting."),
-                ContextualHintTooltip = Translate("Spine_Settings_UI_ContextualHint_Tooltip", "Click to change this shortcut. Your choice applies to every mod that uses SpineLib. Pick another option if Alt-click is taken by your desktop (some Linux desktops use it to move windows) or by another mod."),
+                ContextualHintTooltip = Translate("Spine_Settings_UI_ContextualHint_Tooltip", "Click to change this shortcut. Pick another option if Alt-click is taken by your desktop (some Linux desktops use it to move windows) or by another mod."),
                 ContextualGestureCurrentFormat = Translate("Spine_Settings_UI_Gesture_Current", "{0} (current)"),
                 ContextualGestureLabels = new[] {
                     Translate("Spine_Settings_UI_Gesture_AltClick", "Alt-click"),

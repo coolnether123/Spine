@@ -112,7 +112,6 @@ namespace Spine.Tests
             float sidebarWidth = SettingsPrimaryNavigation.SidebarWidth(800f);
             Require(sidebarWidth > 0f && 800f - sidebarWidth - 8f >= 440f,
                 "wide navigation preserves usable control width");
-            Require(!SettingsPresentationPolicy.ShowFilters(3), "three-setting consumers retain a plain list");
         }
 
         private static void TestSettingsSubsections()
@@ -157,7 +156,6 @@ namespace Spine.Tests
             var fresh = new SettingsNavigationState();
             Require(fresh.Filter == null && fresh.Category == null && !fresh.IsExpanded(parent) && !fresh.IsExpanded(null), "new drawer has no persisted navigation state");
             Equal(0f, SettingsPrimaryNavigation.SidebarWidth(580f), "narrow layout keeps its menu fallback");
-            Require(!SettingsPresentationPolicy.ShowFilters(3), "small consumers never acquire a sidebar");
         }
 
         private static void TestSettingsNavigationModes()
@@ -1082,16 +1080,11 @@ namespace Spine.Tests
                 "search must stay hidden below five settings");
             Require(SettingsPresentationPolicy.ShowSearch(5),
                 "search must appear at five settings");
-            Require(!SettingsPresentationPolicy.ShowFilters(10),
-                "filters must stay hidden for ten settings");
-            Require(!SettingsPresentationPolicy.ShowViewModes(10, 8),
-                "view filtering must stay hidden for ten settings");
-            Require(SettingsPresentationPolicy.ShowFilters(11),
-                "filters must appear above ten settings");
-            Require(!SettingsPresentationPolicy.ShowViewModes(11, 3),
-                "three advanced-only settings stay in one unified view");
-            Require(SettingsPresentationPolicy.ShowViewModes(11, 4),
-                "four advanced-only settings enable the view toggle");
+            Require(!SettingsPresentationPolicy.ShowViewModes(null), "an unconfigured drawer shows every setting");
+            Require(!SettingsPresentationPolicy.ShowViewModes(new[] { new SettingsFilterDefinition { Id = "ordinary" } }),
+                "ordinary filters do not opt a consumer into navigation");
+            Require(SettingsPresentationPolicy.ShowViewModes(new[] { new SettingsFilterDefinition {
+                Id = "category", Category = SettingsPrimaryNavigation.Marker } }), "navigation metadata explicitly enables modes");
         }
 
         private static void TestContextualTooltipComposition()
