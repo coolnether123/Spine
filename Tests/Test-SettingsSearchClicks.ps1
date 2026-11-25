@@ -11,8 +11,8 @@ function MethodSource([string]$name) {
 $methods = @('TryHandleSearchResultDoubleClick', 'JumpToSetting', 'ClearSearch') |
     ForEach-Object { MethodSource $_ }
 $constants = [regex]::Matches($drawer, 'private const float SearchResultDoubleClick\w+ = [^;]+;').Value
-$dispatch = [regex]::Match($drawer, '(?ms)^                    Event evt = Event.current;.*?onSettingsChanged\);')
-if (-not $dispatch.Success -or $dispatch.Value -notmatch 'if \(isSearching && pointerInList\)') {
+$dispatch = [regex]::Match($drawer, '(?ms)^                    Event evt = Event.current;.*?^                        onSettingsChanged, heading\?\.Label \?\? GetSettingLabel\(def\)\);')
+if (-not $dispatch.Success -or $dispatch.Value -notmatch 'if \(!generated && isSearching && pointerInList\)') {
     throw 'Missing search-aware production row dispatch.'
 }
 
@@ -44,6 +44,7 @@ public sealed class SettingsSearchClickTests
     }
     static class Time { public static float realtimeSinceStartup; }
     sealed class SettingDefinition { public string Id; public object HeaderColor; }
+    sealed class Section { public string Label; }
     sealed class SettingsSearchWidget {
         public bool ResetCalled, UnfocusCalled;
         public void Reset() { ResetCalled = true; }
@@ -62,6 +63,7 @@ public sealed class SettingsSearchClickTests
     readonly Settings settings = new Settings();
     readonly SettingDefinition target = new SettingDefinition { Id = "target", HeaderColor = null };
     string focusedId;
+    const string GeneratedHeading = "Generated heading";
     object navigatedSettings;
     int jumps, interactions, edits, callbacks;
     Action<SettingDefinition, object> OnSettingInteracted;
@@ -73,8 +75,10 @@ public sealed class SettingsSearchClickTests
         ClearSearch();
     }
     void DrawFocusedSettingHighlight(Rect row, SettingDefinition def, int depth) { }
+    string GetSettingLabel(SettingDefinition def) { return def.Id; }
     void DrawSettingRow(Rect row, SettingDefinition def, object state, bool disabled,
-        object suppression, int depth, object color, Action changed) {
+        object suppression, int depth, object color, Action changed, string label) {
+        if (label == GeneratedHeading) return;
         var evt = Event.current;
         if (!disabled && evt != null && evt.type == EventType.MouseDown &&
             evt.button == 0 && row.Contains(evt.mousePosition)) {
@@ -84,7 +88,7 @@ public sealed class SettingsSearchClickTests
             evt.Use();
         }
     }
-    void Draw(bool isSearching, SettingDefinition def) {
+    void Draw(bool isSearching, SettingDefinition def, bool generated = false) {
         var rect = new Rect { height = 300 };
         var rowRect = new Rect { height = 32 };
         object settingsObject = settings;
@@ -94,6 +98,7 @@ public sealed class SettingsSearchClickTests
         int i = 0;
         int[] depths = { 0 };
         object[] sectionColors = { null };
+        var heading = generated ? new Section { Label = GeneratedHeading } : null;
         Action onSettingsChanged = () => { callbacks++; settings.Saves++; };
         OnSettingInteracted = (definition, state) => { interactions++; };
 '@ + $dispatch.Value + @'
@@ -132,6 +137,12 @@ public sealed class SettingsSearchClickTests
         Require(Event.current.type == EventType.Used && test.edits == 1 && test.callbacks == 1 && test.settings.Saves == 1,
             "jump must consume the event without a second control edit or save");
         Require(test.interactions == 2, "double click preserves the row interaction callback");
+
+        test = new SettingsSearchClickTests();
+        Input(1); test.Draw(true, test.target, generated: true);
+        Input(1.125f, 2); test.Draw(true, test.target, generated: true);
+        Require(test.interactions == 0 && test.jumps == 0 && test.edits == 0,
+            "generated navigation headings must be inert during search");
 
         test = new SettingsSearchClickTests();
         Input(1); test.Draw(false, test.target);
