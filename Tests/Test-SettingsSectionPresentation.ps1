@@ -23,7 +23,7 @@ Require-Source $widgets 'DrawHeader\(rect, label, color, false\);' 'Existing pub
 Require-Source $widgets '(?s)private static void DrawSectionHeader\(.*?Text.Font = GameFont.Medium;' 'Section parents must use the medium heading font in both styles.'
 Require-Source $widgets 'GUI.color = lightStyle \? Color.Lerp\(SettingLabelColor, accent, 0.5f\) : accent;' 'Light parents must carry a distinct restrained accent; compact headers must retain the full accent.'
 Require-Source $widgets '(?s)labelRect.width, lightStyle \? 1f : 2f\).*?lightStyle \? new Color\(accent.r, accent.g, accent.b, 0.35f\) : accent' 'Light parents must retain a visible one-pixel separator; compact headers must retain the two-pixel accent rule.'
-Require-Source $drawer '(?s)GameFont labelFont = _useLightSectionStyle && StartsSectionPanel\(def\) && depth == 0\s*\? GameFont.Medium\s*: GameFont.Small;\s*float controlHeight = Mathf.Max\(RowHeight, MeasureText\(GetSettingLabel\(def\), labelWidth, labelFont\) \+ 8f\);' 'Only top-level light sections may measure with the heading font; subsections, children and compact consumers retain small-font measurement.'
+Require-Source $drawer '(?s)GameFont labelFont = _useLightSectionStyle && StartsSectionPanel\(def\) && depth == 0\s*\? GameFont.Medium\s*: GameFont.Small;\s*float controlHeight = Mathf.Max\(RowHeight, MeasureText\(headingLabel \?\? GetSettingLabel\(def\), labelWidth, labelFont\) \+ 8f\);' 'Only top-level light sections may measure with the heading font; subsections, children and compact consumers retain small-font measurement.'
 Require-Source $widgets '(?s)private static void DrawSettingLabel\(.*?if \(!disabled\)\s*\{\s*GUI.color = SettingLabelColor;\s*\}\s*Widgets.Label\(rect, label\);' 'Ordinary child labels must retain their neutral color and unformatted text.'
 Require-Source $widgets '(?s)DrawSectionHeader\(rect, labelRect, label, headerColor, lightStyle\);\s*Widgets.Checkbox\(.*?if \(!disabled && Widgets.ButtonInvisible\(labelRect\)\)' 'Header checkboxes and label clicks must remain functional.'
 Require-Source $drawer '(?s)if \(i == activeIndex\) Widgets.DrawHighlight\(row\);\s*else if \(Mouse.IsOver\(row\)\) Widgets.DrawLightHighlight\(row\);' 'Highlight the active section and keep the hover fill.'
@@ -52,5 +52,8 @@ Require-Source $drawer '(?s)if \(subsection\)\s*\{\s*SettingWidgets.DrawSubsecti
 Require-Source $drawer 'string label = _toolbarFilter != null \? _toolbarFilter.Label : FilterLabel;' 'The Filter button must show only its own filter, never the tree selection.'
 Require-Source $drawer 'Rect simpleRect = new Rect\(rect.x, rect.y, segmentWidth, rect.height\);' 'The view toggle must use the full toolbar height.'
 if ($drawer -match 'rect.LeftHalf\(\).ContractedBy\(2f\)') { throw 'The view toggle must not shrink below the toolbar baseline.' }
+
+Require-Source $drawer 'entry\.Section\.Label' 'The tree uses the document heading label.'
+Require-Source $drawer 'heading\?\.Label \?\? GetSettingLabel\(def\)' 'The right pane renders the same document heading label.'
 
 Write-Output 'PASS: opted-in pages share light sections in both modes with one label origin, one control column, depth-aware headings, and an independent Filter; compact consumers, child labels, controls, focus, and both scroll owners remain intact.'
