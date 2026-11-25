@@ -32,6 +32,10 @@ Require-Source $drawer '(?s)void SelectCategory\(.*?\{\s*_jumpCategory = categor
 Require-Source $drawer '(?s)if \(navigationWidth == 0f\).*?Widgets.ButtonText\(' 'Constrained widths must retain the section picker.'
 Require-Source $drawer 'BeginPixelScroll\(navigationRect, ref _categoryScrollPosition' 'Category scrolling must retain its own state.'
 Require-Source $drawer 'BeginPixelScroll\(listRect, ref _scrollPosition' 'Content scrolling must retain its own state.'
+$disclosure = [regex]::Match($drawer, '(?s)private void DrawNavigationDisclosure\(.*?(?=private sealed class NavigationRow)').Value
+if (!$disclosure -or $disclosure -match 'GUI\.matrix|RotateAroundPivot') {
+    throw 'Tree disclosure drawing must preserve the clipped pane transform at fractional scales.'
+}
 Require-Source $drawer '(?s)DrawFocusedSettingHighlight\(rowRect, def, depths\[i\]\);.*?DrawSettingRow\(' 'Contextual focus must still render before controls.'
 Require-Source $drawer 'Widgets.DrawBox\(highlightRect, 2\);' 'The functional contextual-focus outline must remain.'
 Require-Source $drawer '(?s)float top = pixelScroll \? geometry.Edges\[focus\].*?float height = pixelScroll \? geometry.RowHeight\(focus\).*?ContextualPresentationMath.CenteredScroll\(top, listRect.height, height, viewHeight\)' 'Contextual centering uses the same measured row geometry as section jumps.'
