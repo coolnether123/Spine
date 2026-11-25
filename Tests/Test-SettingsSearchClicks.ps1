@@ -11,8 +11,8 @@ function MethodSource([string]$name) {
 $methods = @('TryHandleSearchResultDoubleClick', 'JumpToSetting', 'ClearSearch') |
     ForEach-Object { MethodSource $_ }
 $constants = [regex]::Matches($drawer, 'private const float SearchResultDoubleClick\w+ = [^;]+;').Value
-$dispatch = [regex]::Match($drawer, '(?ms)^                Event evt = Event.current;.*?onSettingsChanged\);')
-if (-not $dispatch.Success -or $dispatch.Value -notmatch 'if \(isSearching\)') {
+$dispatch = [regex]::Match($drawer, '(?ms)^                    Event evt = Event.current;.*?onSettingsChanged\);')
+if (-not $dispatch.Success -or $dispatch.Value -notmatch 'if \(isSearching && pointerInList\)') {
     throw 'Missing search-aware production row dispatch.'
 }
 
@@ -89,10 +89,11 @@ public sealed class SettingsSearchClickTests
         var rowRect = new Rect { height = 32 };
         object settingsObject = settings;
         var viewMode = SettingsViewMode.All;
-        bool disabledByAncestor = false, allowFocusedDisabledInteraction = false;
-        object inheritedSuppression = null, suppression = null;
-        int visualDepth = 0;
-        SettingDefinition activeSection = null;
+        bool pointerInList = true, disabled = false;
+        object suppression = null;
+        int i = 0;
+        int[] depths = { 0 };
+        object[] sectionColors = { null };
         Action onSettingsChanged = () => { callbacks++; settings.Saves++; };
         OnSettingInteracted = (definition, state) => { interactions++; };
 '@ + $dispatch.Value + @'

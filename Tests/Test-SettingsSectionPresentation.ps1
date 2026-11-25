@@ -9,12 +9,11 @@ function Require-Source([string]$source, [string]$pattern, [string]$message) {
 }
 
 # These source contracts cover Unity draw calls that the pure executable cannot run.
-Require-Source $drawer '(?s)DrawHeader\(headerRect, ref viewMode\);.*?List<SettingsFilterDefinition> categories = PrimaryCategories\(\);\s*(//[^\n]*\s*)?_showNavigation = _navigation.ApplyPresentation\(viewMode, categories.Count > 0, Filters\);\s*_useLightSectionStyle = true;\s*SyncActiveFilter\(\);\s*if \(!LegacyBcl.IsNullOrWhiteSpace\(_searchQuery\)\) _navigation.ClearScrollSpy\(\);\s*if \(_showNavigation\)\s*\{\s*listRect = DrawPrimaryNavigation' 'The final view mode must gate the tree, every page must use neutral sections in both modes, and stale scope must clear before list drawing.'
-Require-Source $drawer '(?s)CenterOnSettingId\(.*?Widgets.BeginScrollView\(listRect, ref _scrollPosition, viewRect\);.*?float rowHeight = MeasureRowHeight\(def, settingsObject\);\s*if \(SettingsPrimaryNavigation.CrossesViewportTop\(curY, rowHeight, _scrollPosition.y\)\)\s*topVisibleSetting = def;' 'Scroll observation must use the actual measured scrolling rows after contextual centering and right-pane input.'
-Require-Source $drawer '(?s)Widgets.EndScrollView\(\);\s*_navigation.ObserveScroll\(topVisibleSetting \?\? _scrollingSettings.LastOrDefault\(\),\s*_hierarchy, Filters, settingsObject, isSearching\);' 'Scroll observation must be passive and retain a safe final-row fallback.'
-Require-Source $drawer '(?s)if \(revealTop >= 0f && !Mouse.IsOver\(navigationRect\)\)\s*_categoryScrollPosition.y = SettingsPrimaryNavigation.RevealScroll\(' 'Passive reveal must affect only left scroll and yield to direct left-pane interaction.'
+Require-Source $drawer '(?s)DrawHeader\(headerRect, ref viewMode\);.*?_showNavigation = viewMode == SettingsViewMode.Advanced && categories.Count > 0;.*?new SettingsDocument\(visibleSettings, categories, Filters,' 'Apply view mode and real filters before building the table of contents.'
+Require-Source $drawer '(?s)BeginPixelScroll\(listRect, ref _scrollPosition, viewHeight\);\s*SettingsDocument.Section section = document.SectionAt\(geometry.IndexAt\(_scrollPosition.y\)\);' 'Track the row intersecting the top after applying right-pane scrolling.'
+Require-Source $drawer '(?s)if \(_revealCurrentSection && activeIndex >= 0\).*?_categoryScrollPosition.y = SettingsPrimaryNavigation.RevealScroll' 'Scroll spy reveals the active tree row using only the left scroll state.'
 Require-Source $drawer '(?s)private List<SettingsFilterDefinition> PrimaryCategories\(\).*?Filters.Where\(SettingsPrimaryNavigation.IsCategory\)' 'Small and unmarked consumers must retain the simple list.'
-Require-Source $drawer '(?s)for \(int index = 0; !_useLightSectionStyle && index < _scrollingSettings.Count; index\+\+\).*?SettingWidgets.DrawSectionPanel\(' 'Unmarked settings must retain their original section panels.'
+Require-Source $drawer '(?s)for \(int index = 0; !_useLightSectionStyle && index < rows.Count; index\+\+\).*?SettingWidgets.DrawSectionPanel\(' 'Unmarked settings must retain their original section panels.'
 Require-Source $drawer '(?s)if \(_useLightSectionStyle && StartsSectionPanel\(def\)\).*?rect.y \+= LightSectionTopSpace;.*?rect.height -= LightSectionTopSpace \+ LightSectionBottomSpace;' 'Light header spacing must be removed from the control rectangle.'
 Require-Source $drawer '(?s)float sectionSpace = _useLightSectionStyle && StartsSectionPanel\(def\).*?LightSectionTopSpace \+ LightSectionBottomSpace.*?return controlHeight \+ sectionSpace \+ MeasureSuppressionHeight' 'Scroll and focus measurement must include the same header spacing.'
 Require-Source $drawer '(?s)SettingWidgets.DrawHeaderBool\(.*?disabled,\s*_useLightSectionStyle\)' 'Header toggles must receive the light style without losing their control.'
@@ -27,19 +26,15 @@ Require-Source $widgets '(?s)labelRect.width, lightStyle \? 1f : 2f\).*?lightSty
 Require-Source $drawer '(?s)GameFont labelFont = _useLightSectionStyle && StartsSectionPanel\(def\) && depth == 0\s*\? GameFont.Medium\s*: GameFont.Small;\s*float controlHeight = Mathf.Max\(RowHeight, MeasureText\(GetSettingLabel\(def\), labelWidth, labelFont\) \+ 8f\);' 'Only top-level light sections may measure with the heading font; subsections, children and compact consumers retain small-font measurement.'
 Require-Source $widgets '(?s)private static void DrawSettingLabel\(.*?if \(!disabled\)\s*\{\s*GUI.color = SettingLabelColor;\s*\}\s*Widgets.Label\(rect, label\);' 'Ordinary child labels must retain their neutral color and unformatted text.'
 Require-Source $widgets '(?s)DrawSectionHeader\(rect, labelRect, label, headerColor, lightStyle\);\s*Widgets.Checkbox\(.*?if \(!disabled && Widgets.ButtonInvisible\(labelRect\)\)' 'Header checkboxes and label clicks must remain functional.'
-Require-Source $drawer '(?s)bool active = _navigation.IsSelected\(entry.Category, entry.Child\);\s*if \(active\) Widgets.DrawHighlight\(row\);\s*else if \(Mouse.IsOver\(row\)\) Widgets.DrawLightHighlight\(row\);' 'Navigation must retain parent and child selection and add a restrained hover fill.'
+Require-Source $drawer '(?s)if \(i == activeIndex\) Widgets.DrawHighlight\(row\);\s*else if \(Mouse.IsOver\(row\)\) Widgets.DrawLightHighlight\(row\);' 'Highlight the active section and keep the hover fill.'
 Require-Source $drawer 'private SettingsFilterDefinition _activeFilter;' 'Existing search adapters must retain their active-filter field boundary.'
-Require-Source $drawer '(?s)_navigation.Select\(category, child\);\s*_activeFilter = child;' 'Subsection selection must update the existing search-filter observation boundary.'
-Require-Source $drawer '(?s)_navigation.Reveal\(.*?\);\s*_activeFilter = _navigation.Filter;' 'Contextual arrival must update the existing search-filter observation boundary.'
-Require-Source $drawer '(?s)if \(navigationWidth == 0f\).*?Widgets.ButtonText\(' 'Constrained widths must retain the category picker.'
-Require-Source $drawer 'Widgets.BeginScrollView\(navigationRect, ref _categoryScrollPosition' 'Category scrolling must retain its own state.'
-Require-Source $drawer 'Widgets.BeginScrollView\(listRect, ref _scrollPosition' 'Content scrolling must retain its own state.'
-if ([regex]::Matches($drawer, 'Widgets.BeginScrollView\(').Count -ne 2) {
-    throw 'Settings must have exactly the category and content scroll owners.'
-}
-Require-Source $drawer '(?s)DrawFocusedSettingHighlight\(rowRect, def, visualDepth\);.*?DrawSettingRow\(' 'Contextual focus must still render before controls.'
+Require-Source $drawer '(?s)void SelectCategory\(.*?\{\s*_jumpCategory = category;\s*_jumpChild = child;\s*_sectionJumpPending = true;' 'Selection queues a jump to a document anchor.'
+Require-Source $drawer '(?s)if \(navigationWidth == 0f\).*?Widgets.ButtonText\(' 'Constrained widths must retain the section picker.'
+Require-Source $drawer 'BeginPixelScroll\(navigationRect, ref _categoryScrollPosition' 'Category scrolling must retain its own state.'
+Require-Source $drawer 'BeginPixelScroll\(listRect, ref _scrollPosition' 'Content scrolling must retain its own state.'
+Require-Source $drawer '(?s)DrawFocusedSettingHighlight\(rowRect, def, depths\[i\]\);.*?DrawSettingRow\(' 'Contextual focus must still render before controls.'
 Require-Source $drawer 'Widgets.DrawBox\(highlightRect, 2\);' 'The functional contextual-focus outline must remain.'
-Require-Source $drawer '(?s)private void ScrollToIndex\(.*?float focusedRowHeight = RowHeight;.*?if \(i == index && _useLightSectionStyle\)\s*\{\s*focusedRowHeight = rowHeight;\s*\}.*?ContextualPresentationMath.CenteredScroll\(\s*targetY,\s*listHeight,\s*focusedRowHeight,\s*viewHeight\)' 'Contextual centering must use the measured target height on opted-in pages and retain the legacy default otherwise.'
+Require-Source $drawer '(?s)float top = pixelScroll \? geometry.Edges\[focus\].*?float height = pixelScroll \? geometry.RowHeight\(focus\).*?ContextualPresentationMath.CenteredScroll\(top, listRect.height, height, viewHeight\)' 'Contextual centering uses the same measured row geometry as section jumps.'
 
 # Hierarchy geometry on opted-in pages: one label origin, one control column, depth-aware headings.
 Require-Source $drawer '(?s)float gutter = LeftGutter\(\);\s*float indent = gutter \+ depth \* IndentPerLevel;' 'Every row must share the reset gutter so indentation alone expresses depth.'
@@ -51,9 +46,6 @@ Require-Source $drawer 'bool subsection = _useLightSectionStyle && depth > 0;' '
 Require-Source $drawer '(?s)&& subsection\s*\?\s*SettingWidgets.DrawSubsectionHeaderBool\(' 'Nested header toggles must use the subsection style.'
 Require-Source $drawer '(?s)if \(subsection\)\s*\{\s*SettingWidgets.DrawSubsectionHeader\(contentRect, label, sectionColor \?\? def.HeaderColor\);' 'Nested plain headers must use the subsection style.'
 Require-Source $drawer 'string label = _toolbarFilter != null \? _toolbarFilter.Label : FilterLabel;' 'The Filter button must show only its own filter, never the tree selection.'
-Require-Source $drawer '!\(treeOwnsSystems && SettingsNavigationState.IsNavigationChild\(filter\)\)' 'While the tree is visible, the Filter menu must omit systems the tree owns.'
-Require-Source $drawer '(?s)!MatchesFilter\(setting, settingsObject, toolbarFilter\) \|\|\s*!MatchesFilter\(setting, settingsObject, navigationChild\)' 'Toolbar filters and tree scope must combine.'
-Require-Source $drawer 'SettingsNavigationState.MatchesParentScope\(categoryConstraint, Filters,' 'A selected tree parent must show its own settings and its children.'
 Require-Source $drawer 'Rect simpleRect = new Rect\(rect.x, rect.y, segmentWidth, rect.height\);' 'The view toggle must use the full toolbar height.'
 if ($drawer -match 'rect.LeftHalf\(\).ContractedBy\(2f\)') { throw 'The view toggle must not shrink below the toolbar baseline.' }
 
