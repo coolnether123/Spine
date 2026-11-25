@@ -33,6 +33,9 @@ namespace Spine.Tests
             Run("settings navigation is Advanced-only and releases Simple scope", TestSettingsNavigationModes);
             Run("settings scroll spy follows sections without changing scope", TestSettingsScrollSpy);
             Run("deduplicated tree parents own their children, scope, and passive highlight", TestSettingsDeduplicatedParents);
+            Run("tree document order is stable across section jumps", TestSettingsDocument);
+            Run("search shows only matching sections and restores the document position", TestSettingsDocumentSearch);
+            Run("scroll geometry shares snapped row edges and a fixed wheel step", TestSettingsScrollGeometry);
             Run("settings preparation is lazy and idempotent", TestSettingsPreparation);
             Run("legacy settings factories retain the 1.0 contract", TestLegacySettingDefinitions);
             Run("typed settings schema builds compatible definitions", TestSettingsSchema);
@@ -40,6 +43,58 @@ namespace Spine.Tests
             Run("contextual tooltips never add hints", TestContextualTooltipComposition);
 
             return Finish();
+        }
+
+        private static void TestSettingsDocument()
+        {
+            var parent = new SettingsFilterDefinition { Id = "work", Category = SettingsPrimaryNavigation.Marker };
+            var first = new SettingsFilterDefinition { Id = "drag", NavigationParentIds = new[] { parent.Id } };
+            var second = new SettingsFilterDefinition { Id = "priority", NavigationParentIds = new[] { parent.Id, "" } };
+            var rows = new[] { "priority", "misc", "drag", "drag.option" }
+                .Select(id => new SettingDefinition { Id = id }).ToList();
+            var document = new SettingsDocument(rows, new[] { parent }, new[] { parent, first, second },
+                (row, filter) => row.Id.StartsWith(filter.Id, StringComparison.Ordinal));
+            Require(document.Rows.Select(row => row.Id).SequenceEqual(new[] { "misc", "drag", "drag.option", "priority" }),
+                "rows follow the tree, preserve group order, and appear once");
+            Equal(1, document.Anchor(parent, null), "parent jumps to first child");
+            Equal(3, document.Anchor(parent, second), "child jumps to its own row");
+            Equal(4, document.Rows.Count, "jumps preserve the entire document");
+            Require(ReferenceEquals(first, document.SectionAt(2).Child), "scroll spy follows an interior row");
+            Require(ReferenceEquals(second, document.SectionAt(3).Child), "scroll spy advances at next section");
+        }
+
+        private static void TestSettingsDocumentSearch()
+        {
+            var parent = new SettingsFilterDefinition { Id = "work", Category = SettingsPrimaryNavigation.Marker };
+            var child = new SettingsFilterDefinition { Id = "drag", NavigationParentIds = new[] { parent.Id } };
+            var drag = new SettingDefinition { Id = "drag" };
+            var misc = new SettingDefinition { Id = "misc" };
+            var filtered = new SettingsDocument(new[] { drag }, new[] { parent }, new[] { child },
+                (row, filter) => row.Id == filter.Id);
+            Require(filtered.Sections.All(section => ReferenceEquals(section.Category, parent)),
+                "the search tree contains only the matching branch");
+            var position = new SettingsSearchPosition();
+            Equal(0f, position.Update(true, 96f), "search starts at the top");
+            Equal(24f, position.Update(true, 24f), "scrolling search results preserves the saved offset");
+            Equal(96f, position.Update(false, 24f), "clearing search returns to the original section");
+            var full = new SettingsDocument(new[] { drag, misc }, new[] { parent }, new[] { child },
+                (row, filter) => row.Id == filter.Id);
+            Equal(2, full.Rows.Count, "cleared search restores every row");
+        }
+
+        private static void TestSettingsScrollGeometry()
+        {
+            const float scale = 0.85f;
+            var geometry = new SettingsScrollGeometry(new[] { 31.25f, 52.2f, 48f }, scale);
+            foreach (float edge in geometry.Edges)
+                Require(Math.Abs(edge * scale - Math.Round(edge * scale)) < 0.0001f, "row edge is a whole screen pixel");
+            Equal(0, geometry.IndexAt(geometry.Edges[1] - 0.1f), "partially clipped row still owns the top");
+            Equal(1, geometry.IndexAt(geometry.Edges[1]), "row edges are max-exclusive");
+            float start = 0f;
+            float first = SettingsScrollGeometry.Wheel(start, 1f, scale);
+            float next = SettingsScrollGeometry.Wheel(first, 1f, scale);
+            Equal(0f, SettingsScrollGeometry.Wheel(first, -1f, scale), "reverse wheel returns to the original pixel");
+            Require(Math.Abs((next - first) * scale - first * scale) < 0.0001f, "wheel distance is independent of row height");
         }
 
         private static void TestHint()
