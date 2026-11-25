@@ -140,10 +140,12 @@ namespace Spine.UI.SettingsFramework
     internal sealed class SettingsScrollGeometry
     {
         private const float WheelPixels = 36f;
+        private readonly float _scale;
         internal readonly float[] Edges;
 
         internal SettingsScrollGeometry(IEnumerable<float> heights, float scale)
         {
+            _scale = scale;
             var edges = new List<float> { 0f };
             float topPixels = 0f;
             foreach (float height in heights)
@@ -157,6 +159,11 @@ namespace Spine.UI.SettingsFramework
 
         internal float Height => Edges[Edges.Length - 1];
         internal float RowHeight(int index) => Edges[index + 1] - Edges[index];
+
+        internal float HeadingTop(int index, float leadingSpace) => Snap(Edges[index] + leadingSpace, _scale);
+
+        internal float ContentHeight(float viewportHeight, float lastHeadingTop, float trailingHeight) =>
+            Ceiling(Math.Max(Height + trailingHeight, lastHeadingTop + viewportHeight), _scale);
 
         internal int IndexAt(float offset)
         {

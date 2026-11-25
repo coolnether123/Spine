@@ -31,6 +31,7 @@ namespace Spine.Tests
             Run("settings navigation preserves exact identity and unavailable fallback", TestSettingsNavigation);
             Run("tree document order is stable across section jumps", TestSettingsDocument);
             Run("every tree label is the title of its document heading", TestNavigationHeadings);
+            Run("every heading can reach the viewport top at both UI scales", TestNavigationHeadingJumps);
             Run("nested sections keep rows owned by their closest heading", TestNestedSettingsSections);
             Run("search shows only matching sections and restores the document position", TestSettingsDocumentSearch);
             Run("scroll geometry shares snapped row edges and a fixed wheel step", TestSettingsScrollGeometry);
@@ -86,6 +87,25 @@ namespace Spine.Tests
             }
             Equal(1, document.Rows.Count(row => row == toggle), "the existing heading toggle remains interactive and appears once");
             Equal(1, document.Rows.Count(row => row == option), "a heading above an ordinary setting preserves the setting");
+        }
+
+        private static void TestNavigationHeadingJumps()
+        {
+            foreach (float scale in new[] { 1f, 0.8f })
+            {
+                var geometry = new SettingsScrollGeometry(new[] { 43.3f, 39.4f, 60.1f, 41.2f, 30f }, scale);
+                float viewportHeight = SettingsScrollGeometry.Snap(181.2f, scale);
+                float lastHeading = geometry.HeadingTop(3, 10f);
+                float contentHeight = geometry.ContentHeight(viewportHeight, lastHeading, 0f);
+                Require(contentHeight > geometry.Height, "short final section receives bottom padding");
+                foreach (int rowIndex in new[] { 0, 1, 3 })
+                {
+                    float headingTop = geometry.HeadingTop(rowIndex, 10f);
+                    float scroll = SettingsScrollGeometry.Clamp(headingTop, contentHeight, viewportHeight, scale);
+                    Require(Math.Abs((headingTop - scroll) * scale) <= 1f, "each heading reaches the viewport top within one screen pixel");
+                    Equal(rowIndex, geometry.IndexAt(scroll), "scroll spy still selects the heading's own row");
+                }
+            }
         }
 
         private static void TestSettingsDocumentSearch()

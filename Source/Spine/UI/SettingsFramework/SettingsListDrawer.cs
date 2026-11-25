@@ -850,13 +850,13 @@ namespace Spine.UI.SettingsFramework
             float viewHeight = rowsHeight + clearFilterRowHeight;
             if (pixelScroll)
             {
-                // Give the final section enough space to reach the top like every earlier section.
-                float lastAnchor = geometry.Edges[document.Sections[document.Sections.Count - 1].Start];
-                viewHeight = Mathf.Max(SettingsScrollGeometry.Ceiling(viewHeight, Prefs.UIScale), lastAnchor + listRect.height);
+                float leadingSpace = _useLightSectionStyle ? LightSectionTopSpace : 0f;
+                float lastHeading = geometry.HeadingTop(document.Sections[document.Sections.Count - 1].Start, leadingSpace);
+                viewHeight = geometry.ContentHeight(listRect.height, lastHeading, clearFilterRowHeight);
                 if (_sectionJumpPending)
                 {
                     int anchor = document.Anchor(_jumpCategory, _jumpChild);
-                    if (anchor >= 0) _scrollPosition.y = geometry.Edges[anchor];
+                    if (anchor >= 0) _scrollPosition.y = geometry.HeadingTop(anchor, leadingSpace);
                     _sectionJumpPending = false;
                 }
             }

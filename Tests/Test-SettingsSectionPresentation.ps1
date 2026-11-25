@@ -55,5 +55,6 @@ if ($drawer -match 'rect.LeftHalf\(\).ContractedBy\(2f\)') { throw 'The view tog
 
 Require-Source $drawer 'entry\.Section\.Label' 'The tree uses the document heading label.'
 Require-Source $drawer 'heading\?\.Label \?\? GetSettingLabel\(def\)' 'The right pane renders the same document heading label.'
+Require-Source $drawer '(?s)geometry\.ContentHeight\(listRect.height,.*?geometry\.HeadingTop\(anchor,' 'The jump and bottom padding must use the rendered heading position.'
 
 Write-Output 'PASS: opted-in pages share light sections in both modes with one label origin, one control column, depth-aware headings, and an independent Filter; compact consumers, child labels, controls, focus, and both scroll owners remain intact.'
