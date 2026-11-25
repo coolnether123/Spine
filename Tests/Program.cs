@@ -32,6 +32,7 @@ namespace Spine.Tests
             Run("tree document order is stable across section jumps", TestSettingsDocument);
             Run("every tree label is the title of its document heading", TestNavigationHeadings);
             Run("every heading can reach the viewport top at both UI scales", TestNavigationHeadingJumps);
+            Run("enum buttons resolve localized or readable labels", TestEnumLabels);
             Run("nested sections keep rows owned by their closest heading", TestNestedSettingsSections);
             Run("search shows only matching sections and restores the document position", TestSettingsDocumentSearch);
             Run("scroll geometry shares snapped row edges and a fixed wheel step", TestSettingsScrollGeometry);
@@ -106,6 +107,14 @@ namespace Spine.Tests
                     Equal(rowIndex, geometry.IndexAt(scroll), "scroll spy still selects the heading's own row");
                 }
             }
+        }
+
+        private static void TestEnumLabels()
+        {
+            Equal("Every multiple of four", SettingsOptionLabels.Readable("EveryMultipleOfFour"), "PascalCase becomes sentence case");
+            Equal("XML parser", SettingsOptionLabels.Readable("XMLParser"), "acronyms stay intact");
+            Equal("Mouse button 2", SettingsOptionLabels.Readable("Mouse_Button2"), "word and digit boundaries are visible");
+            Equal("Plain", SettingsOptionLabels.Readable("Plain"), "a single ordinary word already reads naturally");
         }
 
         private static void TestSettingsDocumentSearch()
