@@ -58,4 +58,43 @@ Require-Source $drawer 'heading\?\.Label \?\? GetSettingLabel\(def\)' 'The right
 Require-Source $drawer '(?s)geometry\.ContentHeight\(listRect.height,.*?geometry\.HeadingTop\(anchor,' 'The jump and bottom padding must use the rendered heading position.'
 Require-Source $widgets '(?s)currentLabel = ResolveEnumLabel\(.*?optionLabel = ResolveEnumLabel\(.*?SettingsOptionLabels\.Readable' 'The selected value and each menu option use the localized display path.'
 
+Require-Source $drawer 'float width = ScrollContentWidth\(navigationRect.width, true\);' 'Reserve the scrollbar gutter in the tree row and its selection highlight.'
+Require-Source $drawer '_measuredListWidth = ScrollContentWidth\(rect.width, pixelScroll\);' 'Reserve the scrollbar gutter before measuring either settings layout.'
+Require-Source $drawer '(?s)Rect viewRect = new Rect\(0f, 0f, _measuredListWidth, viewHeight\);.*?Widgets.BeginScrollView\(listRect, ref _scrollPosition, viewRect\);.*?Rect rowRect = new Rect\(0f, top, viewRect.width, height\);' 'Flat and tree settings rows must draw at the same width used for measurement.'
+Require-Source $drawer 'viewport.width = ScrollContentWidth\(viewport.width, true\);' 'Keep the tree and content clip clear of the scrollbar gutter.'
+
+$scrollbarDimensions = [regex]::Matches($drawer, '(?m)^        private const float Scrollbar(?:Width|Gutter) = [^;]+;').Value -join "`n"
+$contentWidth = [regex]::Match($drawer, '(?ms)^        private static float ScrollContentWidth\(.*?^        \}').Value
+$snap = [regex]::Match((Get-Content -Raw (Join-Path $root 'Source/Spine/UI/SettingsFramework/SettingsFilterDefinition.cs')), '(?m)^        internal static float Snap\([^\n]+\n[^;]+;').Value
+Add-Type -TypeDefinition (@'
+using System;
+public static class SettingsScrollbarGutterContract {
+    private static class Prefs { internal static float UIScale; }
+    private static class Mathf { internal static float Max(float a, float b) => Math.Max(a, b); }
+    private static class SettingsScrollGeometry {
+'@ + $snap + "`n}`n" + $scrollbarDimensions + "`n" + $contentWidth + @'
+
+    public static int Run() {
+        int assertions = 0;
+        foreach (bool pixelScroll in new[] { false, true }) {
+            foreach (float scale in new[] { 1f, .8f }) {
+                Prefs.UIScale = scale;
+                float expectedPixels = scale == 1f ? 12f : 10f;
+                float scrollbar = pixelScroll ? SettingsScrollGeometry.Snap(16f, scale) : 16f;
+                float width = ScrollContentWidth(400f, pixelScroll);
+                float gutterPixels = (400f - scrollbar - width) * scale;
+                if (Math.Abs(gutterPixels - expectedPixels) > .001f)
+                    throw new Exception("Incorrect right gutter at scale " + scale + ": " + gutterPixels);
+                assertions++;
+                if (ScrollContentWidth(1f, pixelScroll) != 1f)
+                    throw new Exception("Keep a positive width in a constrained pane.");
+                assertions++;
+            }
+        }
+        return assertions;
+    }
+}
+'@)
+Write-Output "PASS: scrollbar gutter in tree and flat layouts, $([SettingsScrollbarGutterContract]::Run()) assertions."
+
 Write-Output 'PASS: opted-in pages share light sections in both modes with one label origin, one control column, depth-aware headings, and an independent Filter; compact consumers, child labels, controls, focus, and both scroll owners remain intact.'
