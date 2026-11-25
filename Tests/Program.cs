@@ -30,6 +30,7 @@ namespace Spine.Tests
             Run("compact settings presentation thresholds", TestSettingsPresentationPolicy);
             Run("settings navigation preserves exact identity and unavailable fallback", TestSettingsNavigation);
             Run("tree document order is stable across section jumps", TestSettingsDocument);
+            Run("nested sections keep rows owned by their closest heading", TestNestedSettingsSections);
             Run("search shows only matching sections and restores the document position", TestSettingsDocumentSearch);
             Run("scroll geometry shares snapped row edges and a fixed wheel step", TestSettingsScrollGeometry);
             Run("sidebar adapts to narrow windows and reveals the active row", TestSidebarReveal);
@@ -77,6 +78,23 @@ namespace Spine.Tests
             var full = new SettingsDocument(new[] { drag, misc }, new[] { parent }, new[] { child },
                 (row, filter) => row.Id == filter.Id);
             Equal(2, full.Rows.Count, "cleared search restores every row");
+        }
+
+        private static void TestNestedSettingsSections()
+        {
+            var work = new SettingsFilterDefinition { Id = "work", Category = SettingsPrimaryNavigation.Marker };
+            var priority = new SettingsFilterDefinition { Id = "priority", Category = SettingsPrimaryNavigation.Marker };
+            var display = new SettingsFilterDefinition { Id = "display", NavigationParentIds = new[] { work.Id } };
+            var range = new SettingsFilterDefinition { Id = "range", NavigationParentIds = new[] { priority.Id } };
+            var displayHeading = new SettingDefinition { Id = "display" };
+            var rangeHeading = new SettingDefinition { Id = "range" };
+            var option = new SettingDefinition { Id = "priority.option" };
+            var document = new SettingsDocument(new[] { displayHeading, rangeHeading, option },
+                new[] { work, priority }, new[] { display, range },
+                (row, filter) => filter == display || filter == range && row != displayHeading);
+            Equal(1, document.Anchor(priority, range), "nested priority section starts on its own heading");
+            Equal(1, document.Sections[0].Rows.Count, "the broader section keeps only its own rows");
+            Require(ReferenceEquals(range, document.SectionAt(2).Child), "priority options follow their own heading");
         }
 
         private static void TestSettingsScrollGeometry()
