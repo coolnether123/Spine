@@ -51,7 +51,7 @@ namespace Spine.Tests
             var rows = new[] { "priority", "misc", "drag", "drag.option" }
                 .Select(id => new SettingDefinition { Id = id }).ToList();
             var document = new SettingsDocument(rows, new[] { parent }, new[] { parent, first, second },
-                (row, filter) => row.Id.StartsWith(filter.Id, StringComparison.Ordinal));
+                (row, filter) => row.Id.StartsWith(filter.Id, StringComparison.Ordinal) ? 0 : int.MaxValue);
             Require(document.Rows.Select(row => row.Id).SequenceEqual(new[] { "misc", "drag", "drag.option", "priority" }),
                 "rows follow the tree, preserve group order, and appear once");
             Equal(1, document.Anchor(parent, null), "parent jumps to first child");
@@ -68,7 +68,7 @@ namespace Spine.Tests
             var drag = new SettingDefinition { Id = "drag" };
             var misc = new SettingDefinition { Id = "misc" };
             var filtered = new SettingsDocument(new[] { drag }, new[] { parent }, new[] { child },
-                (row, filter) => row.Id == filter.Id);
+                (row, filter) => row.Id == filter.Id ? 0 : int.MaxValue);
             Require(filtered.Sections.All(section => ReferenceEquals(section.Category, parent)),
                 "the search tree contains only the matching branch");
             var position = new SettingsSearchPosition();
@@ -76,7 +76,7 @@ namespace Spine.Tests
             Equal(24f, position.Update(true, 24f), "scrolling search results preserves the saved offset");
             Equal(96f, position.Update(false, 24f), "clearing search returns to the original section");
             var full = new SettingsDocument(new[] { drag, misc }, new[] { parent }, new[] { child },
-                (row, filter) => row.Id == filter.Id);
+                (row, filter) => row.Id == filter.Id ? 0 : int.MaxValue);
             Equal(2, full.Rows.Count, "cleared search restores every row");
         }
 
@@ -90,8 +90,12 @@ namespace Spine.Tests
             var rangeHeading = new SettingDefinition { Id = "range" };
             var option = new SettingDefinition { Id = "priority.option" };
             var document = new SettingsDocument(new[] { displayHeading, rangeHeading, option },
-                new[] { work, priority }, new[] { display, range },
-                (row, filter) => filter == display || filter == range && row != displayHeading);
+                new[] { work, priority }, new[] { display, range }, (row, filter) =>
+                {
+                    if (filter == display) return row == displayHeading ? 0 : row == rangeHeading ? 1 : 2;
+                    if (filter == range && row != displayHeading) return row == rangeHeading ? 0 : 1;
+                    return int.MaxValue;
+                });
             Equal(1, document.Anchor(priority, range), "nested priority section starts on its own heading");
             Equal(1, document.Sections[0].Rows.Count, "the broader section keeps only its own rows");
             Require(ReferenceEquals(range, document.SectionAt(2).Child), "priority options follow their own heading");
