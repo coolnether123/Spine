@@ -41,6 +41,7 @@ public sealed class OwnershipTestMod : Verse.Mod
             $embedded = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($sourceDll)
             try {
                 $embedded.Name.Name = 'Spine.Embedded.OwnerFixture'
+                $embedded.MainModule.Mvid = [guid]::NewGuid()
                 $embedded.Write($dll)
             } finally {
                 $embedded.Dispose()
@@ -65,7 +66,11 @@ public sealed class OwnershipTestMod : Verse.Mod
                     $service = $serviceType.GetField('Instance', 'Static,NonPublic').GetValue($null)
                     $drawerType = $copy.GetType('Spine.UI.SettingsFramework.SettingsListDrawer', $true)
                     $drawer = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject($drawerType)
-                    $leases += $service.Acquire('Spine.Tests.Page', $consumer, $drawer, $settings)
+                    try {
+                        $leases += $service.Acquire('Spine.Tests.Page', $consumer, $drawer, $settings)
+                    } catch {
+                        throw "Acquiring a lease from $($copy.FullName) failed: $($_.Exception.GetBaseException().ToString())"
+                    }
                 }
                 $owners = @([HarmonyLib.Harmony]::GetPatchInfo($rootUpdate).Postfixes)
                 if ($owners.Count -ne 3 -or @($owners.owner | Sort-Object -Unique).Count -ne 3) {
