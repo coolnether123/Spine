@@ -3182,7 +3182,8 @@ namespace Spine.UI.SettingsFramework
     internal static class SpineUiPreferenceStore
     {
         private const string FileName = "CoolNether123.Spine.Preferences.xml";
-        private static readonly object PreferenceSync = new object();
+        private const string WriterName = "CoolNether123.Spine.PreferenceWriter";
+        private static readonly object PreferenceSync = string.Intern(WriterName);
         private static Dictionary<string, int> cached;
         private static bool warned;
 
@@ -3216,7 +3217,6 @@ namespace Spine.UI.SettingsFramework
                 }
             }
             catch (FileNotFoundException) { }
-            catch (Exception error) { WarnOnce(error); }
             return values;
         }
 
@@ -3233,7 +3233,10 @@ namespace Spine.UI.SettingsFramework
             }
         }
 
-        internal static void SetInt(string key, int value)
+        internal static void SetInt(string key, int value) =>
+            SetInt(key, value, () => new System.Threading.Mutex(false, WriterName));
+
+        internal static void SetInt(string key, int value, Func<System.Threading.Mutex> openMutex)
         {
             using (LegacyBcl.Enter(PreferenceSync))
             {
@@ -3251,39 +3254,68 @@ namespace Spine.UI.SettingsFramework
 
                 try
                 {
-                    using (var mutex = new System.Threading.Mutex(false, "CoolNether123.Spine.PreferenceWriter"))
+                    if (!TryAcquireWriter(openMutex, out var mutex)) return;
+                    try { Write(path, key, value); }
+                    finally
                     {
-                        try { if (!mutex.WaitOne(1000, false)) throw new IOException("Preference writer busy"); }
-                        catch (System.Threading.AbandonedMutexException) { }
-                        try
+                        if (mutex != null)
                         {
-                            var values = Read(path);
-                            values[key] = value;
-                            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                            try
-                            {
-                                using (var writer = XmlWriter.Create(temporary))
-                                {
-                                    writer.WriteStartElement("preferences");
-                                    foreach (var pair in values)
-                                    {
-                                        writer.WriteStartElement("entry");
-                                        writer.WriteAttributeString("key", pair.Key);
-                                        writer.WriteAttributeString("value", pair.Value.ToString(CultureInfo.InvariantCulture));
-                                        writer.WriteEndElement();
-                                    }
-                                    writer.WriteEndElement();
-                                }
-                                if (File.Exists(path)) File.Replace(temporary, path, null);
-                                else File.Move(temporary, path);
-                            }
-                            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+                            using (mutex) mutex.ReleaseMutex();
                         }
-                        finally { mutex.ReleaseMutex(); }
                     }
                 }
                 catch (Exception error) { WarnOnce(error); }
             }
+        }
+
+        private static bool TryAcquireWriter(Func<System.Threading.Mutex> openMutex, out System.Threading.Mutex mutex)
+        {
+            mutex = null;
+            try
+            {
+                mutex = openMutex();
+                if (mutex.WaitOne(1000, false)) return true;
+
+                // A busy writer still owns the cross-process lock.
+                mutex.Close();
+                WarnOnce(new IOException("Preference writer busy"));
+                return false;
+            }
+            catch (System.Threading.AbandonedMutexException) { return true; }
+            catch (Exception error)
+            {
+                if (mutex != null) mutex.Close();
+                mutex = null;
+                WarnOnce(error);
+                // Older runtimes or restricted hosts can lack named mutex support.
+                // The process-wide lock still serializes our disk merge.
+                return true;
+            }
+        }
+
+        private static void Write(string path, string key, int value)
+        {
+            var values = Read(path);
+            values[key] = value;
+            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var writer = XmlWriter.Create(temporary))
+                {
+                    writer.WriteStartElement("preferences");
+                    foreach (var pair in values)
+                    {
+                        writer.WriteStartElement("entry");
+                        writer.WriteAttributeString("key", pair.Key);
+                        writer.WriteAttributeString("value", pair.Value.ToString(CultureInfo.InvariantCulture));
+                        writer.WriteEndElement();
+                    }
+                    writer.WriteEndElement();
+                }
+                if (File.Exists(path)) File.Replace(temporary, path, null);
+                else File.Move(temporary, path);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
 
         internal static ContextualGesture Gesture
