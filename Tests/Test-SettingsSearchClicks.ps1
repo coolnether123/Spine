@@ -12,7 +12,7 @@ $methods = @('TryHandleSearchResultDoubleClick', 'JumpToSetting', 'ClearSearch')
     ForEach-Object { MethodSource $_ }
 $constants = [regex]::Matches($drawer, 'private const float SearchResultDoubleClick\w+ = [^;]+;').Value
 $inputDispatch = [regex]::Match($drawer, '(?ms)^                    Event evt = Event.current;.*?^                        TryHandleSearchResultDoubleClick\(rowRect, def, settingsObject, viewMode, rect.height\);')
-$rowDispatch = [regex]::Match($drawer, '(?ms)^                    DrawFocusedSettingHighlight\(rowRect, def, depths\[i\]\);\s*DrawSettingRow\(rowRect,.*?^                        _measuredRows.SuppressionHeights\[i\]\);')
+$rowDispatch = [regex]::Match($drawer, '(?ms)^                    DrawFocusedSettingHighlight\(rowRect, def, depths\[i\]\);\s*DrawSettingRow\(rowRect,.*?^                        _measuredRows.SuppressionHeights\[i\], pointerInList\);')
 if (-not $inputDispatch.Success -or -not $rowDispatch.Success -or
     $inputDispatch.Value -notmatch 'if \(!generated && isSearching && pointerInList\)') {
     throw 'Missing search-aware production row dispatch.'
@@ -86,10 +86,10 @@ public sealed class SettingsSearchClickTests
     string GetSettingLabel(SettingDefinition def) { return def.Id; }
     void DrawSettingRow(Rect row, SettingDefinition def, object state, bool disabled,
         object suppression, int depth, object color, Action changed, string label,
-        SettingsHeadingStyle? style, float suppressionHeight) {
+        SettingsHeadingStyle? style, float suppressionHeight, bool pointerInList) {
         if (label == GeneratedHeading) return;
         var evt = Event.current;
-        if (!disabled && evt != null && evt.type == EventType.MouseDown &&
+        if (!disabled && pointerInList && evt != null && evt.type == EventType.MouseDown &&
             evt.button == 0 && row.Contains(evt.mousePosition)) {
             settings.Enabled = !settings.Enabled;
             edits++;
