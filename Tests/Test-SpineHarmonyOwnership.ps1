@@ -44,6 +44,7 @@ public sealed class OwnershipTestMod : Verse.Mod
             $embedded = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($inputDll)
             try {
                 $embedded.Name.Name = "Spine.$name.OwnerFixture"
+                $embedded.MainModule.Mvid = [guid]::NewGuid()
                 $embedded.Write($dll)
             } finally {
                 $embedded.Dispose()
@@ -102,7 +103,7 @@ public sealed class OwnershipTestMod : Verse.Mod
             }
         }
     } finally {
-        $other.UnpatchAll('Spine.Tests.Unrelated')
+        $other.Unpatch($rootUpdate, [HarmonyLib.HarmonyPatchType]::Postfix, 'Spine.Tests.Unrelated')
     }
 } finally {
     $context.remove_Resolving($resolveManaged)

@@ -14,9 +14,13 @@ function Assert-That([bool]$condition, [string]$message) {
 }
 
 $managed = (Resolve-Path -LiteralPath $ManagedDir).Path
-$context = [Runtime.Loader.AssemblyLoadContext]::Default
+$hostContext = [Runtime.Loader.AssemblyLoadContext]::Default
+$context = [Runtime.Loader.AssemblyLoadContext]::new("Spine installer game dependencies")
+$harmonyDll = (Resolve-Path -LiteralPath $HarmonyPath).Path
+$harmony = $hostContext.LoadFromAssemblyPath($harmonyDll)
 $resolveManaged = {
     param($context, $name)
+    if ($name.Name -eq $harmony.GetName().Name) { return $harmony }
     $candidate = Join-Path $managed ($name.Name + '.dll')
     if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $context.LoadFromAssemblyPath($candidate) }
     return $null
@@ -24,8 +28,6 @@ $resolveManaged = {
 $context.add_Resolving($resolveManaged)
 $owner = 'Spine.Tests.Installer'
 try {
-    $harmonyDll = (Resolve-Path -LiteralPath $HarmonyPath).Path
-    $null = $context.LoadFromAssemblyPath($harmonyDll)
     $null = $context.LoadFromAssemblyPath((Join-Path $managed 'Assembly-CSharp.dll'))
     $spine = $context.LoadFromAssemblyPath((Resolve-Path -LiteralPath $AssemblyPath).Path)
     $guard = $spine.GetType('Spine.Harmony.HarmonyUtil', $true)
@@ -57,7 +59,7 @@ try {
     foreach ($mode in 'PatchTypeOnce','PatchAllOnce') {
         $reports.Clear()
         $path = if ($mode -eq 'PatchTypeOnce') { $fixtureDll } else { $secondDll }
-        $fixture = $context.LoadFromAssemblyPath($path)
+        $fixture = $hostContext.LoadFromAssemblyPath($path)
         if ($mode -eq 'PatchTypeOnce') {
             foreach ($name in 'DynamicBoolPatch','IntPatch','StructPatch','BulkStructPatch','SensitivePatch','GuardedStructPatch') {
                 $type = $fixture.GetType($name, $true)
@@ -99,8 +101,10 @@ try {
                 ($patches[0].after -join ',') -ceq ($options.After -join ',')) "$mode lost ordering options for $method."
         }
     }
+} catch {
+    if ($reports) { Write-Host ($reports -join [Environment]::NewLine) }
+    throw
 } finally {
-    if ($null -ne ('HarmonyLib.Harmony' -as [type])) { [HarmonyLib.Harmony]::new($owner).UnpatchAll($owner) }
     $context.remove_Resolving($resolveManaged)
 }
 "PASS: real Harmony installer with primitive, struct and guarded targets ($script:assertions assertions)."
