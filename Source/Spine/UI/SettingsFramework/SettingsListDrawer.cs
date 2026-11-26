@@ -49,6 +49,7 @@ namespace Spine.UI.SettingsFramework
         private SettingsFilterDefinition _jumpCategory;
         private SettingsFilterDefinition _jumpChild;
         private bool _sectionJumpPending;
+        private float _headingFlashUntil;
         private SettingsSearchPosition _searchPosition;
         // The toolbar scope is also read by existing consumer search adapters.
         private SettingsFilterDefinition _activeFilter;
@@ -881,7 +882,12 @@ namespace Spine.UI.SettingsFramework
                 if (_sectionJumpPending)
                 {
                     int anchor = document.Anchor(_jumpCategory, _jumpChild);
-                    if (anchor >= 0) _scrollPosition.y = geometry.HeadingTop(anchor, leadingSpace);
+                    if (anchor >= 0)
+                    {
+                        _scrollPosition.y = _jumpCategory == null && _jumpChild == null
+                            ? 0f : geometry.HeadingTop(anchor, leadingSpace);
+                        _headingFlashUntil = Time.realtimeSinceStartup + 1f;
+                    }
                     _sectionJumpPending = false;
                 }
             }
@@ -918,6 +924,11 @@ namespace Spine.UI.SettingsFramework
                 _currentSection = null;
                 Widgets.BeginScrollView(listRect, ref _scrollPosition, viewRect);
             }
+
+            int flashRow = -1;
+            float flash = _headingFlashUntil - Time.realtimeSinceStartup;
+            if (pixelScroll && flash > 0f)
+                flashRow = document.Anchor(_jumpCategory, _jumpChild);
 
             try
             {
@@ -964,6 +975,11 @@ namespace Spine.UI.SettingsFramework
 
                     if (!generated && isSearching && pointerInList)
                         TryHandleSearchResultDoubleClick(rowRect, def, settingsObject, viewMode, rect.height);
+
+                    if (i == flashRow && heading != null)
+                        Widgets.DrawBoxSolid(new Rect(rowRect.x, rowRect.y + LightSectionTopSpace,
+                            rowRect.width, rowRect.height - LightSectionTopSpace - LightSectionBottomSpace),
+                            new Color(0.81f, 0.61f, 0.33f, 0.18f * Mathf.Clamp01(flash)));
 
                     DrawFocusedSettingHighlight(rowRect, def, depths[i]);
                     DrawSettingRow(rowRect, def, settingsObject, disabled, suppression, depths[i], sectionColors[i],
