@@ -57,11 +57,11 @@ namespace Spine.Tests
                 (row, filter) => row.Id.StartsWith(filter.Id, StringComparison.Ordinal) ? 0 : int.MaxValue);
             Require(document.Rows.Where(row => row.Id != null).Select(row => row.Id).SequenceEqual(new[] { "misc", "drag", "drag.option", "priority" }),
                 "rows follow the tree, preserve group order, and appear once");
-            Equal(2, document.Anchor(parent, null), "parent jumps to its heading");
-            Equal(6, document.Anchor(parent, second), "child jumps to its own row");
+            Equal(1, document.Anchor(parent, null), "parent jumps to its heading");
+            Equal(5, document.Anchor(parent, second), "child jumps to its own row");
             Equal(4, document.Rows.Count(row => row.Id != null), "jumps preserve every setting");
-            Require(ReferenceEquals(first, document.SectionAt(5).Child), "scroll spy follows an interior row");
-            Require(ReferenceEquals(second, document.SectionAt(6).Child), "scroll spy advances at next section");
+            Require(ReferenceEquals(first, document.SectionAt(4).Child), "scroll spy follows an interior row");
+            Require(ReferenceEquals(second, document.SectionAt(5).Child), "scroll spy advances at next section");
         }
 
         private static void TestNavigationHeadings()
@@ -74,14 +74,21 @@ namespace Spine.Tests
             var document = new SettingsDocument(new[] { toggle, option }, new[] { parent }, new[] { parent, child, standalone },
                 (row, filter) => row.Id == filter.Id ? 0 : int.MaxValue);
 
-            string[] expectedLabels = { "All settings", "Animations", "Work tab", "Reorder rows and columns" };
+            string[] expectedLabels = { "Animations", "All settings", "Work tab", "Reorder rows and columns" };
+            Equal("Animations", document.Rows[0].Label, "a standalone section opens the document");
+            Require(!document.Rows.Any(row => row.Label == "All settings"), "the root has no document heading");
+            Equal(0, document.Anchor(null, null), "the root still jumps to the top");
             Equal(expectedLabels.Length, document.Sections.Count, "each visible tree node owns a heading");
             for (int i = 0; i < expectedLabels.Length; i++)
             {
                 var section = document.Sections[i];
+                Equal(expectedLabels[i], section.Label, "tree label and resolved heading share a title");
+                if (!section.HasHeading) continue;
                 var heading = document.Rows[document.Anchor(section.Category, section.Child)];
                 Equal(section.Start, document.Anchor(section.Category, section.Child), "tree node targets its own section");
-                Equal(expectedLabels[i], section.Label, "tree label and resolved heading share a title");
+                Equal(SettingsHeadingStyle.Tree, SettingsDocument.HeadingStyle(true, section, 0), "tree root headings share a style");
+                Equal(SettingsHeadingStyle.Tree, SettingsDocument.HeadingStyle(true, section, 3), "tree descendants share a style");
+                Equal(SettingsHeadingStyle.Inline, SettingsDocument.HeadingStyle(true, null, 0), "unmapped headings stay muted");
                 if (section.HasGeneratedHeading)
                     Equal(section.Label, heading.Label, "generated headings display the tree label verbatim");
                 Require(heading.Type == SettingType.Header || ReferenceEquals(heading, toggle), "the first row really is a heading");
@@ -119,14 +126,18 @@ namespace Spine.Tests
 
         private static void TestSettingsDocumentSearch()
         {
-            var parent = new SettingsFilterDefinition { Id = "work", Category = SettingsPrimaryNavigation.Marker };
-            var child = new SettingsFilterDefinition { Id = "drag", NavigationParentIds = new[] { parent.Id } };
+            var parent = new SettingsFilterDefinition { Id = "work", Label = "Work tab", Category = SettingsPrimaryNavigation.Marker };
+            var child = new SettingsFilterDefinition { Id = "drag", Label = "Headers", NavigationParentIds = new[] { parent.Id } };
             var drag = new SettingDefinition { Id = "drag" };
             var misc = new SettingDefinition { Id = "misc" };
             var filtered = new SettingsDocument(new[] { drag }, new[] { parent }, new[] { child },
-                (row, filter) => row.Id == filter.Id ? 0 : int.MaxValue, showRootHeading: false);
+                (row, filter) => row.Id == filter.Id ? 0 : int.MaxValue, searching: true);
             Require(filtered.Sections.All(section => ReferenceEquals(section.Category, parent)),
                 "the search tree contains only the matching branch");
+            Equal(2, filtered.Rows.Count, "the breadcrumb and matched setting are the only document rows");
+            Equal("Work tab › Headers", filtered.Rows[0].Label, "a breadcrumb replaces the empty parent heading");
+            Equal(SettingsHeadingStyle.Inline, filtered.Sections.Single(section => section.Child == child).Style,
+                "search results use a muted breadcrumb");
             var position = new SettingsSearchPosition();
             Equal(0f, position.Update(true, 96f), "search starts at the top");
             Equal(24f, position.Update(true, 24f), "scrolling search results preserves the saved offset");
@@ -152,9 +163,9 @@ namespace Spine.Tests
                     if (filter == range && row != displayHeading) return row == rangeHeading ? 0 : 1;
                     return int.MaxValue;
                 });
-            Equal(4, document.Anchor(priority, range), "nested priority section starts on its own heading");
+            Equal(3, document.Anchor(priority, range), "nested priority section starts on its own heading");
             Equal(1, document.Sections.Single(section => section.Child == display).Rows.Count, "the broader section keeps only its own rows");
-            Require(ReferenceEquals(range, document.SectionAt(5).Child), "priority options follow their own heading");
+            Require(ReferenceEquals(range, document.SectionAt(4).Child), "priority options follow their own heading");
         }
 
         private static void TestSettingsScrollGeometry()

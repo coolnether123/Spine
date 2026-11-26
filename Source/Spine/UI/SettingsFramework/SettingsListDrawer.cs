@@ -416,7 +416,8 @@ namespace Spine.UI.SettingsFramework
             foreach (var group in document.Sections.GroupBy(section => section.Category))
             {
                 var children = group.Where(section => section.Child != null).ToList();
-                entries.Add(new NavigationRow(group.First(), children.Count > 0));
+                var parent = group.FirstOrDefault(section => section.Child == null);
+                if (parent != null) entries.Add(new NavigationRow(parent, children.Count > 0));
                 if (_expandedSections.Contains(group.Key?.Id ?? ""))
                     entries.AddRange(children.Select(section => new NavigationRow(section, false)));
             }
@@ -799,7 +800,7 @@ namespace Spine.UI.SettingsFramework
             if (_showNavigation)
             {
                 document = new SettingsDocument(visibleSettings, categories, Filters,
-                    (setting, filter) => FilterMatchDistance(setting, settingsObject, filter), AllSettingsFilterLabel, !isSearching);
+                    (setting, filter) => FilterMatchDistance(setting, settingsObject, filter), AllSettingsFilterLabel, isSearching);
                 if (document.Sections.Count > 0)
                     rect = DrawPrimaryNavigation(rect, document);
             }
@@ -825,22 +826,26 @@ namespace Spine.UI.SettingsFramework
             int nextSection = 0;
             for (int i = 0; i < rows.Count; i++)
             {
-                if (pixelScroll && nextSection < document.Sections.Count && document.Sections[nextSection].Start == i)
+                while (pixelScroll && nextSection < document.Sections.Count && document.Sections[nextSection].Start == i)
                 {
                     activeHeading = null;
-                    navigationHeadings[i] = document.Sections[nextSection++];
+                    var section = document.Sections[nextSection++];
+                    if (section.HasHeading) navigationHeadings[i] = section;
                 }
                 SettingsDocument.Section heading = navigationHeadings?[i];
                 SettingDefinition row = rows[i];
                 int depth = _hierarchy.GetDepth(row);
                 bool startsSection = StartsSectionPanel(row);
-                depths[i] = !startsSection && activeHeading != null ? Mathf.Max(depth, headingDepth + 1) : depth;
-                heights[i] = MeasureRowHeight(row, settingsObject, pixelScroll ? depths[i] : depth, heading?.Label);
+                depths[i] = pixelScroll && (isSearching || heading != null)
+                    ? 0
+                    : !startsSection && activeHeading != null ? Mathf.Max(depth, headingDepth + 1) : depth;
+                heights[i] = MeasureRowHeight(row, settingsObject, pixelScroll ? depths[i] : depth, heading?.HeadingLabel,
+                    pixelScroll ? SettingsDocument.HeadingStyle(true, heading, depths[i]) : (SettingsHeadingStyle?)null);
                 sectionColors[i] = activeHeading?.HeaderColor;
                 if (startsSection)
                 {
                     activeHeading = row;
-                    headingDepth = depth;
+                    headingDepth = depths[i];
                 }
             }
 
@@ -942,7 +947,8 @@ namespace Spine.UI.SettingsFramework
 
                     DrawFocusedSettingHighlight(rowRect, def, depths[i]);
                     DrawSettingRow(rowRect, def, settingsObject, disabled, suppression, depths[i], sectionColors[i],
-                        onSettingsChanged, heading?.Label ?? GetSettingLabel(def));
+                        onSettingsChanged, heading?.HeadingLabel ?? GetSettingLabel(def),
+                        pixelScroll ? SettingsDocument.HeadingStyle(true, heading, depths[i]) : (SettingsHeadingStyle?)null);
                     curY += height;
                 }
 
@@ -1157,7 +1163,8 @@ namespace Spine.UI.SettingsFramework
             int depth,
             Color? sectionColor,
             Action onSettingsChanged,
-            string headingLabel = null)
+            string headingLabel = null,
+            SettingsHeadingStyle? headingStyle = null)
         {
             string suppressionReason = suppression?.ResolveReason(settingsObject);
             if (_useLightSectionStyle && StartsSectionPanel(def))
@@ -1261,7 +1268,8 @@ namespace Spine.UI.SettingsFramework
                 NotifySettingPreview(def, settingsObject, field);
             }
 
-            bool subsection = _useLightSectionStyle && depth > 0;
+            bool subsection = _useLightSectionStyle &&
+                (headingStyle ?? SettingsDocument.HeadingStyle(false, null, depth)) == SettingsHeadingStyle.Inline;
             if (_useLightSectionStyle)
             {
                 // One control column for every depth: indentation moves labels, never controls.
@@ -1292,7 +1300,7 @@ namespace Spine.UI.SettingsFramework
                                     sectionColor ?? def.HeaderColor,
                                     tooltip,
                                     disabled,
-                                    _useLightSectionStyle)
+                                    _useLightSectionStyle, headingStyle == SettingsHeadingStyle.Tree)
                                 : SettingWidgets.DrawBool(
                                     contentRect,
                                     label,
@@ -1531,7 +1539,8 @@ namespace Spine.UI.SettingsFramework
                         }
                         else
                         {
-                            SettingWidgets.DrawHeader(contentRect, label, sectionColor ?? def.HeaderColor, _useLightSectionStyle);
+                            SettingWidgets.DrawHeader(contentRect, label, sectionColor ?? def.HeaderColor,
+                                _useLightSectionStyle, headingStyle == SettingsHeadingStyle.Tree);
                         }
 
                         GUI.color = previousColor;
@@ -1818,7 +1827,8 @@ namespace Spine.UI.SettingsFramework
             return rowX + gutter + Mathf.Max(0f, rowWidth - gutter) * ControlColumnFraction;
         }
 
-        private float MeasureRowHeight(SettingDefinition def, object settingsObject, int? visualDepth = null, string headingLabel = null)
+        private float MeasureRowHeight(SettingDefinition def, object settingsObject, int? visualDepth = null,
+            string headingLabel = null, SettingsHeadingStyle? headingStyle = null)
         {
             int depth = visualDepth ?? _hierarchy.GetDepth(def);
             float labelWidth;
@@ -1838,8 +1848,8 @@ namespace Spine.UI.SettingsFramework
                 labelWidth = Mathf.Max(1f, contentWidth * 0.48f - 8f);
             }
 
-            // Only top-level sections use the heading font; subsections measure as ordinary labels.
-            GameFont labelFont = _useLightSectionStyle && StartsSectionPanel(def) && depth == 0
+            var style = headingStyle ?? SettingsDocument.HeadingStyle(false, null, depth);
+            GameFont labelFont = _useLightSectionStyle && StartsSectionPanel(def) && style != SettingsHeadingStyle.Inline
                 ? GameFont.Medium
                 : GameFont.Small;
             float controlHeight = Mathf.Max(RowHeight, MeasureText(headingLabel ?? GetSettingLabel(def), labelWidth, labelFont) + 8f);

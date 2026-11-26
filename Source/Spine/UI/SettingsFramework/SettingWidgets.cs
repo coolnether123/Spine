@@ -178,7 +178,8 @@ namespace Spine.UI.SettingsFramework
             Color? headerColor,
             string tooltip,
             bool disabled,
-            bool lightStyle)
+            bool lightStyle,
+            bool treeHeading = false)
         {
             bool original = value;
             const float checkboxSize = 24f;
@@ -193,7 +194,7 @@ namespace Spine.UI.SettingsFramework
                 Mathf.Max(0f, checkboxRect.x - rect.x - 8f),
                 rect.height);
 
-            DrawSectionHeader(rect, labelRect, label, headerColor, lightStyle);
+            DrawSectionHeader(rect, labelRect, label, headerColor, lightStyle, treeHeading);
             Widgets.Checkbox(checkboxRect.x, checkboxRect.y, ref value, checkboxSize, disabled);
             if (!disabled && Widgets.ButtonInvisible(labelRect))
             {
@@ -833,7 +834,8 @@ namespace Spine.UI.SettingsFramework
             Rect labelBounds,
             string label,
             Color? color,
-            bool lightStyle)
+            bool lightStyle,
+            bool treeHeading = false)
         {
             GameFont oldFont = Text.Font;
             TextAnchor oldAnchor = Text.Anchor;
@@ -841,7 +843,8 @@ namespace Spine.UI.SettingsFramework
             Text.Font = GameFont.Medium;
             Text.Anchor = TextAnchor.MiddleLeft;
             Color accent = ResolveSectionAccent(color);
-            GUI.color = lightStyle ? Color.Lerp(SettingLabelColor, accent, 0.5f) : accent;
+            GUI.color = treeHeading ? Color.white
+                : lightStyle ? Color.Lerp(SettingLabelColor, accent, 0.5f) : accent;
             Rect labelRect = new Rect(
                 labelBounds.x + 10f,
                 rect.y,
@@ -861,9 +864,9 @@ namespace Spine.UI.SettingsFramework
             DrawHeader(rect, label, color, false);
         }
 
-        internal static void DrawHeader(Rect rect, string label, Color? color, bool lightStyle)
+        internal static void DrawHeader(Rect rect, string label, Color? color, bool lightStyle, bool treeHeading = false)
         {
-            DrawSectionHeader(rect, rect, label, color, lightStyle);
+            DrawSectionHeader(rect, rect, label, color, lightStyle, treeHeading);
         }
 
         internal static void DrawSubheader(Rect rect, string label, Color? color = null)

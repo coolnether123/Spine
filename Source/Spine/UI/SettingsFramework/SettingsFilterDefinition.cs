@@ -30,6 +30,13 @@ namespace Spine.UI.SettingsFramework
         }
     }
 
+    internal enum SettingsHeadingStyle
+    {
+        Standard,
+        Tree,
+        Inline
+    }
+
     internal sealed class SettingsDocument
     {
         internal sealed class Section
@@ -39,6 +46,9 @@ namespace Spine.UI.SettingsFramework
             internal readonly List<SettingDefinition> Rows = new List<SettingDefinition>();
             internal readonly string Label;
             internal bool HasGeneratedHeading;
+            internal bool HasHeading;
+            internal string HeadingLabel;
+            internal SettingsHeadingStyle Style;
             internal int Start;
 
             internal Section(SettingsFilterDefinition category, SettingsFilterDefinition child, string allSettingsLabel)
@@ -55,7 +65,7 @@ namespace Spine.UI.SettingsFramework
         internal SettingsDocument(IEnumerable<SettingDefinition> rows,
             IEnumerable<SettingsFilterDefinition> categories, IEnumerable<SettingsFilterDefinition> filters,
             Func<SettingDefinition, SettingsFilterDefinition, int> matchDistance,
-            string allSettingsLabel = "All settings", bool showRootHeading = true)
+            string allSettingsLabel = "All settings", bool searching = false)
         {
             var parents = categories.ToList();
             var sections = new List<Section> { new Section(null, null, allSettingsLabel) };
@@ -94,25 +104,39 @@ namespace Spine.UI.SettingsFramework
 
             var categoriesWithRows = new HashSet<SettingsFilterDefinition>(sections
                 .Where(section => section.Rows.Count > 0).Select(section => section.Category));
-            foreach (var section in sections)
+            // Place ungrouped rows after standalone sections so a real section opens the document.
+            foreach (var section in sections.OrderBy(section =>
+                section.Category != null ? 2 : section.Child == null ? 1 : 0))
             {
                 if (section.Rows.Count == 0 && (section.Child != null ||
-                    !categoriesWithRows.Contains(section.Category) && (section.Category != null || !showRootHeading)))
+                    !categoriesWithRows.Contains(section.Category) && (section.Category != null || searching)))
                     continue;
 
                 section.Start = Rows.Count;
                 var filter = section.Child ?? section.Category;
                 var first = section.Rows.FirstOrDefault();
-                section.HasGeneratedHeading = !StartsSection(first) || filter == null || matchDistance(first, filter) != 0;
+                section.HasHeading = filter != null &&
+                    (!searching || section.Child != null || section.Rows.Count > 0);
+                section.HasGeneratedHeading = section.HasHeading &&
+                    (!StartsSection(first) || matchDistance(first, filter) != 0);
+                bool breadcrumb = searching && section.Category != null && section.Child != null &&
+                    parentSections.Exists(parent => parent.Category == section.Category && parent.Rows.Count == 0);
+                section.Style = breadcrumb ? SettingsHeadingStyle.Inline : SettingsHeadingStyle.Tree;
+                section.HeadingLabel = breadcrumb ? section.Category.Label + " › " + section.Label : section.Label;
                 if (section.HasGeneratedHeading)
-                    Rows.Add(new SettingDefinition { Type = SettingType.Header, Label = section.Label });
+                    Rows.Add(new SettingDefinition { Type = SettingType.Header, Label = section.HeadingLabel });
                 Rows.AddRange(section.Rows);
                 Sections.Add(section);
             }
         }
 
         internal int Anchor(SettingsFilterDefinition category, SettingsFilterDefinition child) =>
+            category == null && child == null && Rows.Count > 0 ? 0 :
             Sections.Find(entry => ReferenceEquals(entry.Category, category) && ReferenceEquals(entry.Child, child))?.Start ?? -1;
+
+        internal static SettingsHeadingStyle HeadingStyle(bool tree, Section heading, int depth) =>
+            tree ? heading?.Style ?? SettingsHeadingStyle.Inline
+                 : depth == 0 ? SettingsHeadingStyle.Standard : SettingsHeadingStyle.Inline;
 
         internal static bool StartsSection(SettingDefinition definition) =>
             definition != null &&
