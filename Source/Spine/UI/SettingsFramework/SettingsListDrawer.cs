@@ -48,7 +48,13 @@ namespace Spine.UI.SettingsFramework
         private readonly SettingsDocumentCache _documentCache = new SettingsDocumentCache();
         private readonly List<SettingsFilterDefinition> _primaryCategories = new List<SettingsFilterDefinition>();
         private IReadOnlyList<SettingsFilterDefinition> _categoryFilters;
+        internal bool RequireContextualBinding { get; set; }
+        internal bool HasContextualBinding { get; set; }
         private MeasuredRows _measuredRows;
+        private SettingsDocument _jumpedDocument;
+        private float _jumpedScroll;
+        private float _listWheelRemainder;
+        private float _railWheelRemainder;
         private RailLayout _railLayout;
         private int _expansionRevision;
         private bool _revealCurrentSection;
@@ -264,7 +270,7 @@ namespace Spine.UI.SettingsFramework
             _pendingFocusSettingId = plan.TargetId;
             _highlightedSettingId = null;
             _pendingContextViewMode =
-                SettingsPresentationPolicy.ShowViewModes(Filters) && !plan.UseSimpleView
+                ShowsViewModes() && !plan.UseSimpleView
                     ? SettingsViewMode.Advanced
                     : (SettingsViewMode?)null;
         }
@@ -283,20 +289,24 @@ namespace Spine.UI.SettingsFramework
                 return;
             }
 
-            if (!string.IsNullOrEmpty(_requestedFocusSettingId))
+            if (_requestedContextFilter != null)
             {
                 string requestedId = _requestedFocusSettingId;
                 SettingsFilterDefinition requestedFilter = _requestedContextFilter;
                 _requestedFocusSettingId = null;
                 _requestedContextFilter = null;
-                PrepareContextNavigation(ContextualSettingsTarget.Exact(requestedId), settingsObject);
-                SettingDefinition target = _hierarchy.GetById(_pendingFocusSettingId);
-                if (target != null && PrimaryCategories().Count == 0)
+                if (!string.IsNullOrEmpty(requestedId))
+                    PrepareContextNavigation(ContextualSettingsTarget.Exact(requestedId), settingsObject);
+                else
                 {
-                    _toolbarFilter = requestedFilter;
-                    _activeFilter = requestedFilter;
+                    _pendingFocusSettingId = null;
+                    ClearSearch();
                 }
-                if (requestedFilter?.Category == "Spine.Settings.Context.Advanced" && target?.ShowInAdvancedView == true)
+                bool advancedBridge = requestedFilter.Category == "Spine.Settings.Context.Advanced";
+                SettingDefinition target = _hierarchy.GetById(_pendingFocusSettingId);
+                if (!advancedBridge || PrimaryCategories().Count == 0)
+                    ApplyFilter(requestedFilter);
+                if (advancedBridge && target?.ShowInAdvancedView == true)
                 {
                     _pendingContextViewMode = SettingsViewMode.Advanced;
                 }
@@ -323,21 +333,25 @@ namespace Spine.UI.SettingsFramework
             }
             else
             {
-                viewMode = SettingsViewMode.All;
-                ClearActiveFilter();
                 ClearSearch();
             }
 
             bool drawFooter = ImportExportActions?.HasAnyAction == true;
             float availableHeight = rect.yMax - listStartY;
-            bool drawHint = ContextualHintPolicy.ReservedHeight(ContextualHintLabel, availableHeight, RowHeight) > 0f;
+            bool drawHint = (!RequireContextualBinding || HasContextualBinding) && ContextualHintPolicy.ReservedHeight(ContextualHintLabel, availableHeight, RowHeight) > 0f;
             float footerSpace = SettingsPresentationPolicy.FooterRows(drawFooter, drawHint) *
                 (drawFooter ? FooterHeight + 8f : ContextualHintPolicy.Height + ContextualHintPolicy.Gap);
             Rect listRect = new Rect(rect.x, listStartY, rect.width, availableHeight - footerSpace);
             try
             {
                 _hoveredColorPreviewObservedThisDraw = false;
-                DrawSettingsList(listRect, settingsObject, ref viewMode, onSettingsChanged);
+                if (ShowsViewModes())
+                    DrawSettingsList(listRect, settingsObject, ref viewMode, onSettingsChanged);
+                else
+                {
+                    SettingsViewMode effectiveMode = SettingsViewMode.All;
+                    DrawSettingsList(listRect, settingsObject, ref effectiveMode, onSettingsChanged);
+                }
             }
             finally
             {
@@ -487,13 +501,16 @@ namespace Spine.UI.SettingsFramework
                 _revealCurrentSection = false;
             }
 
-            BeginPixelScroll(navigationRect, ref _categoryScrollPosition, geometry.Height, railOverflows);
+            bool pointerInRail = Mouse.IsOver(new Rect(navigationRect.x, navigationRect.y, width, navigationRect.height));
+            BeginPixelScroll(navigationRect, ref _categoryScrollPosition, ref _railWheelRemainder, geometry.Height, railOverflows);
             try
             {
                 for (int i = 0; i < entries.Count; i++)
                 {
                     NavigationRow entry = entries[i];
                     Rect row = new Rect(0f, geometry.Edges[i], width, geometry.RowHeight(i));
+                    if (row.yMax <= _categoryScrollPosition.y ||
+                        row.yMin >= _categoryScrollPosition.y + navigationRect.height) continue;
                     bool active = i == activeIndex;
                     if (active)
                     {
@@ -502,7 +519,7 @@ namespace Spine.UI.SettingsFramework
                         Widgets.DrawBoxSolid(new Rect(row.x, row.y + 2f, markerWidth, row.height - 4f),
                             new Color(0.77f, 0.63f, 0.39f));
                     }
-                    else if (Mouse.IsOver(row)) Widgets.DrawLightHighlight(row);
+                    else if (pointerInRail && Mouse.IsOver(row)) Widgets.DrawLightHighlight(row);
                     if (entry.HasChildren)
                         DrawNavigationDisclosure(entry.Category, row);
 
@@ -514,7 +531,7 @@ namespace Spine.UI.SettingsFramework
                     Rect labelHit = entry.HasChildren ? new Rect(row.x + 24f, row.y, row.width - 24f, row.height) : row;
                     if (Widgets.ButtonInvisible(labelHit)) SelectCategory(entry.Category, entry.Child);
                     string tooltip = (entry.Child ?? entry.Category)?.Tooltip;
-                    if (!string.IsNullOrEmpty(tooltip)) TooltipHandler.TipRegion(labelHit, tooltip);
+                    if (pointerInRail && !string.IsNullOrEmpty(tooltip)) TooltipHandler.TipRegion(labelHit, tooltip);
                 }
             }
             finally
@@ -622,16 +639,8 @@ namespace Spine.UI.SettingsFramework
         {
             bool showSearch = SettingsPresentationPolicy.ShowSearch(
                 _hierarchy.SettingCount);
-            bool showViewModes = SettingsPresentationPolicy.ShowViewModes(Filters);
-            bool showFilters = showViewModes;
-            bool hasFilters =
-                showFilters &&
-                Filters != null &&
-                Filters.Count > 0;
-            if (!showFilters)
-            {
-                ClearActiveFilter();
-            }
+            bool showViewModes = ShowsViewModes();
+            bool hasFilters = ShowsToolbarFilters();
 
             float toggleWidth = showViewModes ? 200f : 0f;
             float filterWidth = hasFilters ? 150f : 0f;
@@ -666,16 +675,19 @@ namespace Spine.UI.SettingsFramework
             {
                 DrawViewToggle(toggleRect, ref viewMode);
             }
-            else
-            {
-                viewMode = SettingsViewMode.All;
-            }
         }
+
+        private bool ShowsViewModes() => SettingsPresentationPolicy.ShowViewModes(
+            Filters, _hierarchy.SettingCount, _hierarchy.AdvancedOnlySettingCount);
+
+        private bool ShowsToolbarFilters() => _toolbarFilter != null ||
+            (SettingsPresentationPolicy.ShowFilters(_hierarchy.SettingCount) ||
+                SettingsPresentationPolicy.HasPrimaryNavigation(Filters)) && Filters != null && Filters.Any(IsToolbarChoice);
 
         private bool ShouldDrawHeader()
         {
             return SettingsPresentationPolicy.ShowSearch(_hierarchy.SettingCount) ||
-                SettingsPresentationPolicy.ShowViewModes(Filters);
+                ShowsViewModes() || ShowsToolbarFilters();
         }
 
         private void DrawFilterButton(Rect rect)
@@ -873,7 +885,8 @@ namespace Spine.UI.SettingsFramework
                 RevealDisabledAncestorChain(_pendingFocusSettingId);
 
             var visibleSettings = BuildVisibleSettings(settingsObject, viewMode, isSearching);
-            bool pixelScroll = _showNavigation;
+            SettingsPinLayout.Partition(visibleSettings, _pinnedTop, _pinnedBottom, _scrollingSettings);
+            bool pixelScroll = _showNavigation && _scrollingSettings.Count > 0;
             Rect fullRect = rect;
             if (pixelScroll && visibleSettings.Count > 0) rect = SnapViewport(NavigationContentRect(rect));
             _measuredListWidth = ScrollContentWidth(rect.width, pixelScroll);
@@ -915,7 +928,7 @@ namespace Spine.UI.SettingsFramework
 
             List<SettingDefinition> rows = document?.Rows ?? _scrollingSettings;
             // Labels and suppression notices can change with another mod or a preview.
-            if (!pixelScroll || _measuredRows == null || !_measuredRows.Matches(this, document, settingsObject))
+            if (_measuredRows == null || !_measuredRows.Matches(this, document, rows, settingsObject, isSearching))
                 _measuredRows = new MeasuredRows(this, document, rows, settingsObject, isSearching);
 
             var depths = _measuredRows.Depths;
@@ -926,6 +939,7 @@ namespace Spine.UI.SettingsFramework
             float clearFilterRowHeight = _toolbarFilter != null ? RowHeight + 8f : 0f;
             float rowsHeight = geometry?.Height ?? heights.Sum();
             float viewHeight = rowsHeight + clearFilterRowHeight;
+            bool jumped = false;
             if (pixelScroll)
             {
                 float leadingSpace = _useLightSectionStyle ? LightSectionTopSpace : 0f;
@@ -939,6 +953,7 @@ namespace Spine.UI.SettingsFramework
                     {
                         _scrollPosition.y = _jumpCategory == null && _jumpChild == null
                             ? 0f : geometry.HeadingTop(anchor, leadingSpace);
+                        jumped = true;
                         _headingFlashUntil = Time.realtimeSinceStartup + 1f;
                     }
                     _sectionJumpPending = false;
@@ -959,32 +974,53 @@ namespace Spine.UI.SettingsFramework
             }
 
             Rect viewRect = new Rect(0f, 0f, _measuredListWidth, viewHeight);
-            bool pointerInList = Mouse.IsOver(listRect);
+            Rect listContent = new Rect(listRect.x, listRect.y, _measuredListWidth, listRect.height);
+            bool pointerInList = Mouse.IsOver(listContent);
+            Rect? previousClip = ContextualSettingsService.SettingsClip;
+            Rect screenClip = ContextualSettingsService.ScreenRect(listContent);
+            if (previousClip.HasValue)
+                screenClip = ContextualSettingsService.Intersect(screenClip, previousClip.Value);
             if (pixelScroll)
-            {
-                BeginPixelScroll(listRect, ref _scrollPosition, viewHeight);
-                SettingsDocument.Section section = document.SectionAt(geometry.IndexAt(_scrollPosition.y + listRect.height * 0.2f));
-                if (!ReferenceEquals(section.Category, _currentSection?.Category) ||
-                    !ReferenceEquals(section.Child, _currentSection?.Child) || _currentSection == null)
-                {
-                    ExpandCategory(section.Category);
-                    _revealCurrentSection = true;
-                }
-                _currentSection = section;
-            }
+                BeginPixelScroll(listRect, ref _scrollPosition, ref _listWheelRemainder, viewHeight);
             else
-            {
-                _currentSection = null;
                 Widgets.BeginScrollView(listRect, ref _scrollPosition, viewRect);
-            }
 
             int flashRow = -1;
             float flash = _headingFlashUntil - Time.realtimeSinceStartup;
             if (pixelScroll && flash > 0f)
                 flashRow = document.Anchor(_jumpCategory, _jumpChild);
 
+            ContextualSettingsService.SettingsClip = screenClip;
             try
             {
+                if (pixelScroll)
+                {
+                    if (jumped)
+                    {
+                        _jumpedDocument = document;
+                        _jumpedScroll = _scrollPosition.y;
+                    }
+                    else if (_scrollPosition.y != _jumpedScroll)
+                        _jumpedDocument = null;
+
+                    int rowIndex = ReferenceEquals(_jumpedDocument, document)
+                        ? document.Anchor(_jumpCategory, _jumpChild)
+                        : geometry.IndexAt(_scrollPosition.y + listRect.height * 0.2f);
+                    SettingsDocument.Section section = document.SectionAt(rowIndex);
+                    if (!ReferenceEquals(section.Category, _currentSection?.Category) ||
+                        !ReferenceEquals(section.Child, _currentSection?.Child) || _currentSection == null)
+                    {
+                        ExpandCategory(section.Category);
+                        _revealCurrentSection = true;
+                    }
+                    _currentSection = section;
+                }
+                else
+                {
+                    _currentSection = null;
+                    _jumpedDocument = null;
+                }
+
                 float panelY = 0f;
                 for (int index = 0; !_useLightSectionStyle && index < rows.Count; index++)
                 {
@@ -1014,13 +1050,15 @@ namespace Spine.UI.SettingsFramework
                     SettingDefinition def = rows[i];
                     SettingsDocument.Section heading = navigationHeadings?[i];
                     bool generated = heading?.HasGeneratedHeading == true;
+                    float top = pixelScroll ? geometry.Edges[i] : curY;
+                    float height = pixelScroll ? geometry.RowHeight(i) : heights[i];
+                    curY += height;
+                    if (top + height <= _scrollPosition.y || top >= _scrollPosition.y + listRect.height) continue;
+
                     bool disabledByAncestor = _hierarchy.IsDisabledByAncestor(def, settingsObject);
                     SettingSuppression suppression = def.GetActiveSuppression(settingsObject);
                     SettingSuppression inheritedSuppression = suppression ?? GetActiveAncestorSuppression(def, settingsObject);
                     bool disabled = (disabledByAncestor || inheritedSuppression != null) && !IsFocusedForcedVisibleSetting(def);
-
-                    float top = pixelScroll ? geometry.Edges[i] : curY;
-                    float height = pixelScroll ? geometry.RowHeight(i) : heights[i];
                     float topPadding = _measuredRows.TopPadding[i];
                     Rect rowRect = new Rect(0f, top + topPadding, viewRect.width, height - topPadding);
                     Event evt = Event.current;
@@ -1039,8 +1077,7 @@ namespace Spine.UI.SettingsFramework
                     DrawSettingRow(rowRect, def, settingsObject, disabled, suppression, depths[i], sectionColors[i],
                         onSettingsChanged, heading?.HeadingLabel ?? GetSettingLabel(def),
                         pixelScroll ? SettingsDocument.HeadingStyle(true, heading, depths[i]) : (SettingsHeadingStyle?)null,
-                        _measuredRows.SuppressionHeights[i]);
-                    curY += height;
+                        _measuredRows.SuppressionHeights[i], pointerInList);
                 }
 
                 if (_toolbarFilter != null)
@@ -1048,6 +1085,7 @@ namespace Spine.UI.SettingsFramework
             }
             finally
             {
+                ContextualSettingsService.SettingsClip = previousClip;
                 if (pixelScroll) EndPixelScroll();
                 else Widgets.EndScrollView();
             }
@@ -1065,6 +1103,10 @@ namespace Spine.UI.SettingsFramework
             internal readonly int LastHeadingIndex;
             private readonly SettingsDocument _document;
             private readonly RowText[] _texts;
+            private readonly SettingDefinition[] _rows;
+            private readonly float _width;
+            private readonly float _scale;
+            private readonly bool _searching;
             private readonly bool _showReset;
             private readonly float _rowHeight;
             private readonly float _indent;
@@ -1073,6 +1115,10 @@ namespace Spine.UI.SettingsFramework
                 List<SettingDefinition> rows, object settingsObject, bool searching)
             {
                 _document = document;
+                _rows = rows.ToArray();
+                _width = drawer._measuredListWidth;
+                _scale = Prefs.UIScale;
+                _searching = searching;
                 _rowHeight = drawer.RowHeight;
                 _indent = drawer.IndentPerLevel;
                 _showReset = drawer.ShowResetIcons;
@@ -1082,7 +1128,7 @@ namespace Spine.UI.SettingsFramework
                 SuppressionHeights = new float[rows.Count];
                 SectionColors = new Color?[rows.Count];
                 Headings = document != null ? new SettingsDocument.Section[rows.Count] : null;
-                _texts = document != null ? new RowText[rows.Count] : null;
+                _texts = new RowText[rows.Count];
                 SettingDefinition activeHeading = null;
                 int headingDepth = 0;
                 int nextSection = 0;
@@ -1109,7 +1155,7 @@ namespace Spine.UI.SettingsFramework
                         : !startsSection && activeHeading != null ? Mathf.Max(depth, headingDepth + 1) : depth;
                     var style = document == null ? (SettingsHeadingStyle?)null : SettingsDocument.HeadingStyle(true, heading, Depths[i]);
                     var text = new RowText(drawer, row, settingsObject, heading?.HeadingLabel);
-                    if (_texts != null) _texts[i] = text;
+                    _texts[i] = text;
                     SuppressionHeights[i] = drawer.MeasureSuppressionHeight(row, text);
                     if (document != null && row.Type == SettingType.Button)
                     {
@@ -1129,15 +1175,17 @@ namespace Spine.UI.SettingsFramework
                 Geometry = document != null ? new SettingsScrollGeometry(Heights, Prefs.UIScale) : null;
             }
 
-            internal bool Matches(SettingsListDrawer drawer, SettingsDocument document, object settingsObject)
+            internal bool Matches(SettingsListDrawer drawer, SettingsDocument document, List<SettingDefinition> rows, object settingsObject, bool searching)
             {
                 if (!ReferenceEquals(_document, document) || _showReset != drawer.ShowResetIcons ||
-                    _rowHeight != drawer.RowHeight || _indent != drawer.IndentPerLevel)
+                    _rowHeight != drawer.RowHeight || _indent != drawer.IndentPerLevel || _width != drawer._measuredListWidth ||
+                    _scale != Prefs.UIScale || _searching != searching || _rows.Length != rows.Count)
                     return false;
 
                 for (int i = 0; i < _texts.Length; i++)
                 {
-                    var text = new RowText(drawer, document.Rows[i], settingsObject, Headings[i]?.HeadingLabel);
+                    if (!ReferenceEquals(_rows[i], rows[i])) return false;
+                    var text = new RowText(drawer, rows[i], settingsObject, Headings?[i]?.HeadingLabel);
                     if (!_texts[i].Matches(text)) return false;
                 }
                 return true;
@@ -1187,7 +1235,7 @@ namespace Spine.UI.SettingsFramework
             return Mathf.Max(1f, viewportWidth - scrollbarWidth - SettingsScrollGeometry.Snap(ScrollbarGutter, scale));
         }
 
-        private static void BeginPixelScroll(Rect viewport, ref Vector2 position, float contentHeight, bool reserveScrollbar = true)
+        private static void BeginPixelScroll(Rect viewport, ref Vector2 position, ref float wheelRemainder, float contentHeight, bool reserveScrollbar = true)
         {
             float scale = Prefs.UIScale;
             float width = SettingsScrollGeometry.Snap(ScrollbarWidth, scale);
@@ -1195,7 +1243,7 @@ namespace Spine.UI.SettingsFramework
             if (contentHeight > viewport.height && evt != null &&
                 evt.type == EventType.ScrollWheel && viewport.Contains(evt.mousePosition))
             {
-                position.y = SettingsScrollGeometry.Wheel(position.y, evt.delta.y, scale);
+                position.y = SettingsScrollGeometry.WheelEvent(position.y, evt.delta.y, scale, ref wheelRemainder);
                 evt.Use();
             }
 
@@ -1210,7 +1258,15 @@ namespace Spine.UI.SettingsFramework
             // Keep the stationary viewport clip and the translated content origin on the pixel grid.
             if (reserveScrollbar) viewport.width = ScrollContentWidth(viewport.width, true);
             GUI.BeginGroup(viewport);
-            GUI.BeginGroup(new Rect(0f, -position.y, viewport.width, contentHeight));
+            try
+            {
+                GUI.BeginGroup(new Rect(0f, -position.y, viewport.width, contentHeight));
+            }
+            catch
+            {
+                GUI.EndGroup();
+                throw;
+            }
         }
 
         private static void EndPixelScroll()
@@ -1233,7 +1289,6 @@ namespace Spine.UI.SettingsFramework
             object settingsObject,
             Action onSettingsChanged)
         {
-            SettingsPinLayout.Partition(visibleSettings, _pinnedTop, _pinnedBottom, _scrollingSettings);
             if (_pinnedTop.Count == 0 && _pinnedBottom.Count == 0) return rect;
 
             float topHeight = MeasureTotalHeight(_pinnedTop, settingsObject);
@@ -1295,7 +1350,7 @@ namespace Spine.UI.SettingsFramework
                 Rect rowRect = new Rect(
                     bandRect.x,
                     curY,
-                    bandRect.width - 16f,
+                    _measuredListWidth,
                     rowHeight);
                 bool disabledByAncestor =
                     _hierarchy.IsDisabledByAncestor(def, settingsObject);
@@ -1306,6 +1361,11 @@ namespace Spine.UI.SettingsFramework
                     (disabledByAncestor || inheritedSuppression != null) &&
                     IsFocusedForcedVisibleSetting(def);
 
+                if (string.Equals(def.Id, _pendingFocusSettingId, StringComparison.OrdinalIgnoreCase))
+                {
+                    FocusSetting(_pendingFocusSettingId);
+                    _pendingFocusSettingId = null;
+                }
                 DrawFocusedSettingHighlight(rowRect, def, _hierarchy.GetDepth(def));
                 DrawSettingRow(
                     rowRect,
@@ -1335,7 +1395,8 @@ namespace Spine.UI.SettingsFramework
             Action onSettingsChanged,
             string headingLabel = null,
             SettingsHeadingStyle? headingStyle = null,
-            float? suppressionHeight = null)
+            float? suppressionHeight = null,
+            bool pointerInViewport = true)
         {
             string suppressionReason = suppression?.ResolveReason(settingsObject);
             if (_useLightSectionStyle && StartsSectionPanel(def))
@@ -1352,7 +1413,7 @@ namespace Spine.UI.SettingsFramework
             float gutter = LeftGutter();
             float indent = gutter + depth * IndentPerLevel;
             Rect contentRect = new Rect(controlRow.x + indent, controlRow.y, controlRow.width - indent, controlRow.height);
-            if (Mouse.IsOver(rect))
+            if (pointerInViewport && Mouse.IsOver(rect))
             {
                 Widgets.DrawHighlight(GetPanelRowRect(rect, def, depth));
             }
@@ -1361,9 +1422,8 @@ namespace Spine.UI.SettingsFramework
             string label = headingLabel ?? GetSettingLabel(def);
             string tooltip = BuildTooltip(def);
             if (def.Type == SettingType.Color)
-            {
                 tooltip = AppendTooltip(tooltip, ColorPreviewTooltip);
-            }
+            if (!pointerInViewport) tooltip = null;
 
             FieldInfo field = null;
             if (!string.IsNullOrEmpty(def.FieldName))
@@ -1372,7 +1432,7 @@ namespace Spine.UI.SettingsFramework
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             }
 
-            bool isHovered = Mouse.IsOver(controlRow);
+            bool isHovered = pointerInViewport && Mouse.IsOver(controlRow);
             IReadOnlyList<SettingSupersession> supersessions = LegacyReadOnlyCollections.EmptyList<SettingSupersession>();
             IReadOnlyList<SettingDefinition> supersededSettings = LegacyReadOnlyCollections.EmptyList<SettingDefinition>();
             if (isHovered && def.Supersessions != null && def.Supersessions.Count > 0)
@@ -1419,8 +1479,10 @@ namespace Spine.UI.SettingsFramework
                 {
                     visibleResetRect = resetRect;
                     hasVisibleReset = true;
-                    DrawResetButton(resetRect, disabled, () =>
+                    DrawResetButton(resetRect, disabled, pointerInViewport, () =>
                     {
+                        if (ReferenceEquals(def, _hoveredColorPreviewDefinition))
+                            EndHoveredColorPreview();
                         if (ResetSettingToDefault(field, settingsObject, def))
                         {
                             HandleSettingChanged(def, settingsObject, onSettingsChanged);
@@ -1779,7 +1841,8 @@ namespace Spine.UI.SettingsFramework
                         rect.height - controlRow.height),
                     suppression,
                     suppressionReason,
-                    settingsObject);
+                    settingsObject,
+                    pointerInViewport);
             }
 
             if (!string.IsNullOrEmpty(tooltip) &&
@@ -2099,7 +2162,7 @@ namespace Spine.UI.SettingsFramework
 
                     tooltip += parentParts.Count == 1
                         ? $"Parent: {parentParts[0]}"
-                        : $"Parent chain: {string.Join(" › ", parentParts.ToArray())}";
+                        : $"Parent chain: {string.Join(" Ã¢â‚¬Âº ", parentParts.ToArray())}";
                 }
             }
 
@@ -2132,7 +2195,7 @@ namespace Spine.UI.SettingsFramework
             Rect rect,
             SettingSuppression suppression,
             string reason,
-            object settingsObject)
+            object settingsObject, bool pointerInViewport)
         {
             GameFont oldFont = Text.Font;
             TextAnchor oldAnchor = Text.Anchor;
@@ -2160,7 +2223,7 @@ namespace Spine.UI.SettingsFramework
                     {
                         Rect actionRect = new Rect(actionX, nextY, actionWidth, MeasureText(actionLabel, actionWidth, GameFont.Small));
                         nextY = actionRect.yMax + 4f;
-                        bool hovered = Mouse.IsOver(actionRect);
+                        bool hovered = pointerInViewport && Mouse.IsOver(actionRect);
                         GUI.color = hovered ? Color.white : SuppressionLinkColor;
                         bool clicked = Widgets.ButtonText(
                             actionRect,
@@ -2179,7 +2242,7 @@ namespace Spine.UI.SettingsFramework
                             actionRect.x,
                             actionRect.yMax - 3f,
                             actionWidth);
-                        if (!string.IsNullOrEmpty(suppression.ExternalActionTooltip))
+                        if (pointerInViewport && !string.IsNullOrEmpty(suppression.ExternalActionTooltip))
                         {
                             TooltipHandler.TipRegion(actionRect, suppression.ExternalActionTooltip);
                         }
@@ -2201,11 +2264,11 @@ namespace Spine.UI.SettingsFramework
                     GetLabel?.Invoke(suppressor) ?? suppressor.Label ?? suppressor.Id;
                 float linkWidth = rect.width;
                 Rect linkRect = new Rect(rect.x, nextY, linkWidth, MeasureText(linkText, linkWidth, GameFont.Small));
-                bool linkHovered = Mouse.IsOver(linkRect);
+                bool linkHovered = pointerInViewport && Mouse.IsOver(linkRect);
                 GUI.color = linkHovered ? Color.white : SuppressionLinkColor;
                 Widgets.Label(linkRect, linkText);
                 Widgets.DrawLineHorizontal(linkRect.x, linkRect.yMax - 3f, linkWidth);
-                TooltipHandler.TipRegion(linkRect, SuppressionLinkTooltip);
+                if (pointerInViewport) TooltipHandler.TipRegion(linkRect, SuppressionLinkTooltip);
                 if (Widgets.ButtonInvisible(linkRect))
                 {
                     JumpToSuppressor(suppressor, settingsObject);
@@ -2889,7 +2952,7 @@ namespace Spine.UI.SettingsFramework
             return !ValuesEqual(currentValue, defaultValue);
         }
 
-        private void DrawResetButton(Rect rect, bool disabled, Action resetAction)
+        private void DrawResetButton(Rect rect, bool disabled, bool pointerInViewport, Action resetAction)
         {
             EnsureUiTexturesLoaded();
             bool oldEnabled = GUI.enabled;
@@ -2905,7 +2968,7 @@ namespace Spine.UI.SettingsFramework
             GUI.enabled = oldEnabled;
             GUI.color = oldColor;
 
-            TooltipHandler.TipRegion(rect, ResetToDefaultLabel);
+            if (pointerInViewport) TooltipHandler.TipRegion(rect, ResetToDefaultLabel);
             if (!disabled && clicked)
             {
                 resetAction?.Invoke();
@@ -3052,6 +3115,7 @@ namespace Spine.UI.SettingsFramework
     internal static class SpineUiPreferenceStore
     {
         private const string FileName = "CoolNether123.Spine.Preferences.xml";
+        private static readonly object PreferenceSync = new object();
         private static Dictionary<string, int> cached;
         private static bool warned;
 
@@ -3091,59 +3155,83 @@ namespace Spine.UI.SettingsFramework
 
         internal static int GetInt(string key, int fallback)
         {
-            try
+            using (LegacyBcl.Enter(PreferenceSync))
             {
-                if (cached == null) cached = Read(Path.Combine(GenFilePaths.ConfigFolderPath, FileName));
-                int value;
-                return cached.TryGetValue(key, out value) ? value : fallback;
+                try
+                {
+                    if (cached == null) cached = Read(Path.Combine(GenFilePaths.ConfigFolderPath, FileName));
+                    return cached.TryGetValue(key, out int value) ? value : fallback;
+                }
+                catch (Exception error) { WarnOnce(error); return fallback; }
             }
-            catch (Exception error) { WarnOnce(error); return fallback; }
         }
 
         internal static void SetInt(string key, int value)
         {
-            try
+            using (LegacyBcl.Enter(PreferenceSync))
             {
-                var path = Path.Combine(GenFilePaths.ConfigFolderPath, FileName);
-                using (var mutex = new System.Threading.Mutex(false, "CoolNether123.Spine.PreferenceWriter"))
+                string path = null;
+                try
                 {
-                    try { if (!mutex.WaitOne(1000, false)) throw new IOException("Preference writer busy"); }
-                    catch (System.Threading.AbandonedMutexException) { }
-                    try
+                    path = Path.Combine(GenFilePaths.ConfigFolderPath, FileName);
+                    if (cached == null) cached = Read(path);
+                }
+                catch (Exception error) { WarnOnce(error); }
+
+                if (cached == null) cached = new Dictionary<string, int>(StringComparer.Ordinal);
+                cached[key] = value;
+                if (path == null) return;
+
+                try
+                {
+                    using (var mutex = new System.Threading.Mutex(false, "CoolNether123.Spine.PreferenceWriter"))
                     {
-                        var values = Read(path);
-                        values[key] = value;
-                        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                        try { if (!mutex.WaitOne(1000, false)) throw new IOException("Preference writer busy"); }
+                        catch (System.Threading.AbandonedMutexException) { }
                         try
                         {
-                            using (var writer = XmlWriter.Create(temporary))
+                            var values = Read(path);
+                            values[key] = value;
+                            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                            try
                             {
-                                writer.WriteStartElement("preferences");
-                                foreach (var pair in values)
+                                using (var writer = XmlWriter.Create(temporary))
                                 {
-                                    writer.WriteStartElement("entry");
-                                    writer.WriteAttributeString("key", pair.Key);
-                                    writer.WriteAttributeString("value", pair.Value.ToString(CultureInfo.InvariantCulture));
+                                    writer.WriteStartElement("preferences");
+                                    foreach (var pair in values)
+                                    {
+                                        writer.WriteStartElement("entry");
+                                        writer.WriteAttributeString("key", pair.Key);
+                                        writer.WriteAttributeString("value", pair.Value.ToString(CultureInfo.InvariantCulture));
+                                        writer.WriteEndElement();
+                                    }
                                     writer.WriteEndElement();
                                 }
-                                writer.WriteEndElement();
+                                if (File.Exists(path)) File.Replace(temporary, path, null);
+                                else File.Move(temporary, path);
                             }
-                            if (File.Exists(path)) File.Replace(temporary, path, null);
-                            else File.Move(temporary, path);
-                            cached = values;
+                            finally { if (File.Exists(temporary)) File.Delete(temporary); }
                         }
-                        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+                        finally { mutex.ReleaseMutex(); }
                     }
-                    finally { mutex.ReleaseMutex(); }
                 }
+                catch (Exception error) { WarnOnce(error); }
             }
-            catch (Exception error) { WarnOnce(error); }
         }
 
         internal static ContextualGesture Gesture
         {
-            get => ContextualGesturePolicy.FromStored(GetInt(SpineUiPreferenceKeys.Gesture, 0));
-            set => SetInt(SpineUiPreferenceKeys.Gesture, (int)value);
+            get
+            {
+                object choice = AppDomain.CurrentDomain.GetData(SpineUiPreferenceKeys.Gesture);
+                int value = choice is int current ? current : GetInt(SpineUiPreferenceKeys.Gesture, 0);
+                return ContextualGesturePolicy.FromStored(value);
+            }
+            set
+            {
+                AppDomain.CurrentDomain.SetData(SpineUiPreferenceKeys.Gesture, (int)value);
+                SetInt(SpineUiPreferenceKeys.Gesture, (int)value);
+            }
         }
     }
 

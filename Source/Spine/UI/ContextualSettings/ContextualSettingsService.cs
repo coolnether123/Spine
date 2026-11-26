@@ -13,13 +13,43 @@ namespace Spine.UI.ContextualSettings
     internal sealed class ContextualSettingsService : IContextualSettingsFacade
     {
         internal const string ApiId = "CoolNether123.Spine.ContextualSettings";
-        internal const string HarmonyId = ApiId;
+        // Embedded and standalone builds can patch the same Root in one process.
+        internal static readonly string HarmonyId = ApiId + "." + Guid.NewGuid().ToString("N");
         internal static readonly SemanticVersion ApiVersion =
             new SemanticVersion(1, 2, 0);
         private static readonly object Sync = new object();
         private static readonly FieldInfo DialogModField = AccessTools.Field(
             typeof(Dialog_ModSettings),
             "mod");
+
+        private static readonly Func<Rect> CurrentClip = CreateClipGetter();
+
+        private static Func<Rect> CreateClipGetter()
+        {
+            Type clip = typeof(GUI).Assembly.GetType("UnityEngine.GUIClip");
+            MethodInfo getter = clip == null ? null : AccessTools.PropertyGetter(clip, "visibleRect");
+            if (LegacyBcl.IsNull(getter)) return null;
+            return (Func<Rect>)Delegate.CreateDelegate(typeof(Func<Rect>), null, getter, false);
+        }
+
+        // Waylith does not expose GUIClip.visibleRect. Track Spine's own
+        // scroll view clip in screen space, including nested draw calls.
+        [ThreadStatic]
+        internal static Rect? SettingsClip;
+
+        internal static Rect ScreenRect(Rect rect)
+        {
+            Vector2 min = GUIUtility.GUIToScreenPoint(new Vector2(rect.xMin, rect.yMin));
+            Vector2 max = GUIUtility.GUIToScreenPoint(new Vector2(rect.xMax, rect.yMax));
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+        }
+
+        internal static Rect Intersect(Rect first, Rect second)
+        {
+            return Rect.MinMaxRect(
+                Mathf.Max(first.xMin, second.xMin), Mathf.Max(first.yMin, second.yMin),
+                Mathf.Min(first.xMax, second.xMax), Mathf.Min(first.yMax, second.yMax));
+        }
 
         private readonly ContextualSettingsRouterCore router =
             new ContextualSettingsRouterCore();
@@ -107,8 +137,20 @@ namespace Spine.UI.ContextualSettings
                 return false;
             }
 
+            if (CurrentClip != null)
+            {
+                visibleRect = Intersect(visibleRect, CurrentClip());
+            }
+            if (visibleRect.width <= 0f || visibleRect.height <= 0f) return false;
+
+            Rect screenRect = ScreenRect(visibleRect);
+            if (SettingsClip.HasValue)
+                screenRect = Intersect(screenRect, SettingsClip.Value);
+            if (screenRect.width <= 0f || screenRect.height <= 0f) return false;
+
             Event evt = Event.current;
-            if (options.RegisterTooltip)
+            if (options.RegisterTooltip && evt != null &&
+                screenRect.Contains(GUIUtility.GUIToScreenPoint(evt.mousePosition)))
             {
                 string tooltip = ContextualTooltipComposition.FeatureOnly(
                     options.FeatureTooltip);
@@ -121,19 +163,16 @@ namespace Spine.UI.ContextualSettings
             long frame = Time.frameCount;
             if (evt != null && evt.type == EventType.Repaint)
             {
-                Vector2 screenMin = GUIUtility.GUIToScreenPoint(
-                    new Vector2(visibleRect.xMin, visibleRect.yMin));
-                Vector2 screenMax = GUIUtility.GUIToScreenPoint(
-                    new Vector2(visibleRect.xMax, visibleRect.yMax));
                 using (LegacyBcl.Enter(Sync))
                 {
+                    consumer.SettingsDrawer.HasContextualBinding = true;
                     router.Register(
                         consumer.ConsumerId,
                         new ContextualHitRect(
-                            screenMin.x,
-                            screenMin.y,
-                            screenMax.x - screenMin.x,
-                            screenMax.y - screenMin.y),
+                            screenRect.x,
+                            screenRect.y,
+                            screenRect.width,
+                            screenRect.height),
                         target,
                         options.Priority,
                         frame);
@@ -142,7 +181,7 @@ namespace Spine.UI.ContextualSettings
 
             if (evt == null ||
                 evt.type != EventType.MouseDown ||
-                !visibleRect.Contains(evt.mousePosition) ||
+                !screenRect.Contains(GUIUtility.GUIToScreenPoint(evt.mousePosition)) ||
                 !ContextualGesturePolicy.Matches(SpineUiPreferenceStore.Gesture, evt.button, evt.alt, evt.control, evt.shift))
             {
                 return false;
@@ -163,8 +202,8 @@ namespace Spine.UI.ContextualSettings
                 if (!router.TryRoute(pointerEvent, frame, out winner) ||
                     !string.Equals(winner.ConsumerId, consumer.ConsumerId, StringComparison.Ordinal) ||
                     winner.Target.Level != target.Level ||
-                    !string.Equals(winner.Target.SettingId, target.SettingId, StringComparison.Ordinal) ||
-                    !string.Equals(winner.Target.FallbackGroupId, target.FallbackGroupId, StringComparison.Ordinal) ||
+                    !string.Equals(winner.Target.SettingId, target.SettingId, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(winner.Target.FallbackGroupId, target.FallbackGroupId, StringComparison.OrdinalIgnoreCase) ||
                     !consumers.TryGetValue(winner.ConsumerId, out ConsumerRegistration winnerConsumer) ||
                     winnerConsumer.Released)
                 {
@@ -216,12 +255,21 @@ namespace Spine.UI.ContextualSettings
 
         private void DrainDeferred()
         {
+            if (!deferred.HasPending) return;
+
+            Action action;
             using (LegacyBcl.Enter(Sync))
             {
-                deferred.Drain(exception =>
-                    Log.ErrorOnce(
-                        "[Spine] Contextual settings navigation failed safely: " + exception,
-                        172384921));
+                action = deferred.Take();
+            }
+
+            try
+            {
+                action?.Invoke();
+            }
+            catch (Exception exception)
+            {
+                Log.ErrorOnce("[Spine] Contextual settings navigation failed safely: " + exception, 172384921);
             }
         }
 

@@ -235,9 +235,16 @@ namespace Spine.Tests
             Equal(0, geometry.IndexAt(geometry.Edges[1] - 0.1f), "partially clipped row still owns the top");
             Equal(1, geometry.IndexAt(geometry.Edges[1]), "row edges are max-exclusive");
             float start = 0f;
-            float first = SettingsScrollGeometry.Wheel(start, 1f, scale);
-            float next = SettingsScrollGeometry.Wheel(first, 1f, scale);
-            Equal(0f, SettingsScrollGeometry.Wheel(first, -1f, scale), "reverse wheel returns to the original pixel");
+            float remainder = 0f;
+            float first = SettingsScrollGeometry.WheelEvent(start, 3f, scale, ref remainder);
+            float next = SettingsScrollGeometry.WheelEvent(first, 3f, scale, ref remainder);
+            Equal(0f, SettingsScrollGeometry.WheelEvent(first, -3f, scale, ref remainder),
+                "reversing a Windows wheel notch returns to the original pixel");
+            remainder = 0f;
+            float fineScroll = start;
+            for (int i = 0; i < 20; i++)
+                fineScroll = SettingsScrollGeometry.WheelEvent(fineScroll, .025f, scale, ref remainder);
+            Require(fineScroll > start && fineScroll < first, "fractional trackpad deltas accumulate");
             Require(Math.Abs((next - first) * scale - first * scale) < 0.0001f, "wheel distance is independent of row height");
         }
 
@@ -1102,6 +1109,12 @@ namespace Spine.Tests
             Require(!SettingsPresentationPolicy.ShowViewModes(null), "an unconfigured drawer shows every setting");
             Require(!SettingsPresentationPolicy.ShowViewModes(new[] { new SettingsFilterDefinition { Id = "ordinary" } }),
                 "ordinary filters do not opt a consumer into navigation");
+            Require(!SettingsPresentationPolicy.ShowFilters(10) && SettingsPresentationPolicy.ShowFilters(11),
+                "flat drawers retain the published filter threshold");
+            Require(!SettingsPresentationPolicy.ShowViewModes(null, 10, 4) &&
+                !SettingsPresentationPolicy.ShowViewModes(null, 11, 3) &&
+                SettingsPresentationPolicy.ShowViewModes(null, 11, 4),
+                "flat drawers retain the published Simple/Advanced threshold");
             Require(SettingsPresentationPolicy.ShowViewModes(new[] { new SettingsFilterDefinition {
                 Id = "category", Category = SettingsPrimaryNavigation.Marker } }), "navigation metadata explicitly enables modes");
         }

@@ -12,8 +12,8 @@ namespace Spine.UI.Tooltips
     /// </summary>
     internal sealed class StableTooltipSizing : ITooltipSizingFacade
     {
-        private const string HarmonyId =
-            "CoolNether123.Spine.StableTooltipSizing";
+        private static readonly string HarmonyId =
+            "CoolNether123.Spine.StableTooltipSizing." + Guid.NewGuid().ToString("N");
         private static readonly object Sync = new object();
         private static readonly Dictionary<string, int> ConsumerLeases =
             new Dictionary<string, int>(StringComparer.Ordinal);

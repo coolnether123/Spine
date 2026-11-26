@@ -10,7 +10,7 @@ function Require-Source([string]$source, [string]$pattern, [string]$message) {
 
 # These source contracts cover Unity draw calls that the pure executable cannot run.
 Require-Source $drawer '(?s)DrawHeader\(headerRect, ref viewMode\);.*?_showNavigation = viewMode == SettingsViewMode.Advanced && categories.Count > 0;.*?PartitionPinnedEntries\(rect, visibleSettings,.*?new SettingsDocument\(_scrollingSettings, categories, Filters,' 'Apply view mode and real filters before building the table of contents.'
-Require-Source $drawer '(?s)BeginPixelScroll\(listRect, ref _scrollPosition, viewHeight\);\s*SettingsDocument.Section section = document.SectionAt\(geometry.IndexAt\(_scrollPosition.y \+ listRect.height \* 0.2f\)\);' 'Track the row one fifth down the right pane after scrolling.'
+Require-Source $drawer '(?s)if \(jumped\).*?_jumpedDocument = document;.*?_scrollPosition.y != _jumpedScroll.*?ReferenceEquals\(_jumpedDocument, document\)\s*\? document.Anchor\(_jumpCategory, _jumpChild\)\s*: geometry.IndexAt\(_scrollPosition.y \+ listRect.height \* 0.2f\)' 'Keep the clicked section selected until the content scrolls again.'
 Require-Source $drawer '(?s)if \(_revealCurrentSection && activeIndex >= 0\).*?_categoryScrollPosition.y = SettingsPrimaryNavigation.RevealScroll' 'Scroll spy reveals the active tree row using only the left scroll state.'
 Require-Source $drawer '(?s)private List<SettingsFilterDefinition> PrimaryCategories\(\).*?SettingsPrimaryNavigation.IsCategory\(filter\).*?_primaryCategories.Add\(filter\)' 'Small and unmarked consumers must retain the simple list.'
 Require-Source $drawer '(?s)for \(int index = 0; !_useLightSectionStyle && index < rows.Count; index\+\+\).*?SettingWidgets.DrawSectionPanel\(' 'Unmarked settings must retain their original section panels.'
@@ -26,7 +26,7 @@ Require-Source $widgets '(?s)labelRect.width, lightStyle \? 1f : 2f\).*?lightSty
 Require-Source $drawer '(?s)GameFont labelFont = _useLightSectionStyle && StartsSectionPanel\(def\) && style != SettingsHeadingStyle.Inline\s*\? GameFont.Medium\s*: GameFont.Small;' 'Tree headings use the measured medium font and inline groups use small.'
 Require-Source $widgets '(?s)private static void DrawSettingLabel\(.*?if \(!disabled\)\s*\{\s*GUI.color = SettingLabelColor;\s*\}\s*Widgets.Label\(rect, label\);' 'Ordinary child labels must retain their neutral color and unformatted text.'
 Require-Source $widgets '(?s)DrawSectionHeader\(rect, labelRect, label, headerColor, lightStyle, treeHeading\);\s*Widgets.Checkbox\(.*?if \(!disabled && Widgets.ButtonInvisible\(labelRect\)\)' 'Header checkboxes and label clicks must remain functional.'
-Require-Source $drawer '(?s)if \(active\).*?Widgets.DrawHighlight\(row\);.*?else if \(Mouse.IsOver\(row\)\) Widgets.DrawLightHighlight\(row\);' 'Highlight the active section and keep the hover fill.'
+Require-Source $drawer '(?s)if \(active\).*?Widgets.DrawHighlight\(row\);.*?else if \(pointerInRail && Mouse.IsOver\(row\)\) Widgets.DrawLightHighlight\(row\);' 'Highlight the active section and keep the hover fill.'
 Require-Source $drawer 'private SettingsFilterDefinition _activeFilter;' 'Existing search adapters must retain their active-filter field boundary.'
 Require-Source $drawer '(?s)void SelectCategory\(.*?\{\s*_jumpCategory = category;\s*_jumpChild = child;\s*_sectionJumpPending = true;' 'Selection queues a jump to a document anchor.'
 Require-Source $drawer '(?s)if \(navigationWidth == 0f\).*?Widgets.ButtonText\(' 'Constrained widths must retain the section picker.'
@@ -61,7 +61,7 @@ Require-Source $widgets '(?s)currentLabel = ResolveEnumLabel\(.*?optionLabel = R
 Require-Source $drawer 'if \(Overflows\)\s*\{\s*Width = ScrollContentWidth\(viewport.width, true\);' 'Reserve the scrollbar gutter in the tree row and its selection highlight.'
 Require-Source $drawer '_measuredListWidth = ScrollContentWidth\(rect.width, pixelScroll\);' 'Reserve the scrollbar gutter before measuring either settings layout.'
 Require-Source $drawer '(?s)Rect viewRect = new Rect\(0f, 0f, _measuredListWidth, viewHeight\);.*?Widgets.BeginScrollView\(listRect, ref _scrollPosition, viewRect\);.*?Rect rowRect = new Rect\(0f, top \+ topPadding, viewRect.width, height - topPadding\);' 'Flat and tree settings rows use the measured width and keep their bottom edge after top padding.'
-Require-Source $drawer 'viewport.width = ScrollContentWidth\(viewport.width, true\);' 'Keep the tree and content clip clear of the scrollbar gutter.'
+Require-Source $drawer 'if \(reserveScrollbar\) viewport.width = ScrollContentWidth\(viewport.width, true\);' 'Keep the tree and content clip clear of the scrollbar gutter.'
 
 $scrollbarDimensions = [regex]::Matches($drawer, '(?m)^        private const float Scrollbar(?:Width|Gutter) = [^;]+;').Value -join "`n"
 $contentWidth = [regex]::Match($drawer, '(?ms)^        private static float ScrollContentWidth\(.*?^        \}').Value

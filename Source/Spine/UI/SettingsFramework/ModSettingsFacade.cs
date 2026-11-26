@@ -119,6 +119,7 @@ namespace Spine.UI.SettingsFramework
             var drawer = new SettingsListDrawer(
                 new SettingsHierarchy(definitions))
             {
+                RequireContextualBinding = true,
                 ContextualHintLabel = Translate("Spine_Settings_UI_ContextualHint", "Tip: {0} anything this mod shows in game to jump straight to its setting."),
                 ContextualHintTooltip = Translate("Spine_Settings_UI_ContextualHint_Tooltip", "Click to change this shortcut. Pick another option if Alt-click is taken by your desktop (some Linux desktops use it to move windows) or by another mod."),
                 ContextualGestureCurrentFormat = Translate("Spine_Settings_UI_Gesture_Current", "{0} (current)"),
@@ -263,6 +264,7 @@ namespace Spine.UI.SettingsFramework
                 SettingsViewMode activeViewMode = options.ReadViewMode == null
                     ? viewMode
                     : options.ReadViewMode(settingsObject);
+                SettingsViewMode previousMode = activeViewMode;
                 drawer.Draw(
                     contentRect,
                     settingsObject,
@@ -275,7 +277,7 @@ namespace Spine.UI.SettingsFramework
                     storedViewMode = activeViewMode;
                 }
                 viewMode = activeViewMode;
-                options.WriteViewMode?.Invoke(settingsObject, activeViewMode);
+                if (activeViewMode != previousMode) options.WriteViewMode?.Invoke(settingsObject, activeViewMode);
                 options.ScrollPosition = drawer.ScrollPosition;
             }
 

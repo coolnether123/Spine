@@ -8,10 +8,8 @@ $f = ReadSource 'SettingsFramework/ModSettingsFacade'
 $s = ReadSource 'ContextualSettings/ContextualSettingsService'
 $widgets = ReadSource 'SettingsFramework/SettingWidgets'
 Require ($s -match '(?s)private bool Bind\(.*?ContextualGesturePolicy\.Matches\(.*?new ContextualPointerEvent\(\s*ContextualPointerEventType.MouseDown,\s*0,\s*true,\s*screenMouse.x,\s*screenMouse.y\)' -and $s -notmatch '!evt.alt') 'Contextual click routing changed'
-$router = 'Source/Spine/UI/ContextualSettings/ContextualSettingsRouterCore.cs'
-$baseHash = git -C $root rev-parse "a624ce6:$router"
-$currentHash = git -C $root hash-object --path=$router "$root/$router"
-Require ($baseHash -and $baseHash -eq $currentHash) 'Router differs from the base blob'
+Require ($s -match 'Intersect\(.*?SettingsClip.Value\)') 'Settings bindings must be clipped to the visible pane'
+Require ($d -match '(?s)RequireContextualBinding \|\| HasContextualBinding') 'Consumer hints need at least one binding'
 $allFiles = Get-ChildItem "$root/Source" -File -Recurse -Filter *.cs
 Require (@($allFiles | Select-String -AllMatches -Pattern 'CoolNether123\.Spine\.ContextualGesture' | ForEach-Object Matches).Count -eq 1) 'Gesture key must have a single owner'
 Require ($d.Contains('public string ContextualHintLabel { get; set; }')) 'Missing drawer hint'

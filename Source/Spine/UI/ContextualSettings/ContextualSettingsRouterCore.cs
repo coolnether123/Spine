@@ -123,6 +123,7 @@ namespace Spine.UI.ContextualSettings
             new List<ContextualBindingRecord>();
         private readonly HashSet<string> consumers =
             new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<RegistrationKey> registrationKeys = new HashSet<RegistrationKey>();
         private long nextRegistrationOrder;
 
         internal int ConsumerCount => consumers.Count;
@@ -139,8 +140,8 @@ namespace Spine.UI.ContextualSettings
         internal void Release(string consumerId)
         {
             consumers.Remove(consumerId);
-            registrations.RemoveAll(record =>
-                string.Equals(record.ConsumerId, consumerId, StringComparison.Ordinal));
+            for (int i = registrations.Count - 1; i >= 0; i--)
+                if (registrations[i].ConsumerId == consumerId) RemoveRegistrationAt(i);
         }
 
         internal bool Register(
@@ -155,19 +156,9 @@ namespace Spine.UI.ContextualSettings
                 return false;
             }
 
-            registrations.RemoveAll(record => record.Frame < frame - 1);
-            for (int i = 0; i < registrations.Count; i++)
-            {
-                ContextualBindingRecord existing = registrations[i];
-                if (existing.Frame == frame &&
-                    existing.ConsumerId == consumerId &&
-                    existing.Rect.Equals(rect) &&
-                    TargetsEqual(existing.Target, target) &&
-                    existing.Priority == priority)
-                {
-                    return false;
-                }
-            }
+            Prune(frame);
+            if (!registrationKeys.Add(new RegistrationKey(consumerId, rect, target, priority, frame)))
+                return false;
 
             registrations.Add(new ContextualBindingRecord
             {
@@ -192,7 +183,7 @@ namespace Spine.UI.ContextualSettings
                 return false;
             }
 
-            registrations.RemoveAll(record => record.Frame < frame - 1);
+            Prune(frame);
             for (int i = 0; i < registrations.Count; i++)
             {
                 ContextualBindingRecord candidate = registrations[i];
@@ -210,6 +201,63 @@ namespace Spine.UI.ContextualSettings
             }
 
             return winner != null;
+        }
+
+        private long lastPrunedFrame = long.MinValue;
+
+        private void Prune(long frame)
+        {
+            if (frame == lastPrunedFrame) return;
+            lastPrunedFrame = frame;
+            for (int i = registrations.Count - 1; i >= 0; i--)
+                if (registrations[i].Frame < frame - 1) RemoveRegistrationAt(i);
+        }
+
+        private void RemoveRegistrationAt(int index)
+        {
+            ContextualBindingRecord record = registrations[index];
+            registrationKeys.Remove(new RegistrationKey(
+                record.ConsumerId, record.Rect, record.Target, record.Priority, record.Frame));
+            registrations.RemoveAt(index);
+        }
+
+        private struct RegistrationKey : IEquatable<RegistrationKey>
+        {
+            private readonly string consumerId;
+            private readonly ContextualHitRect rect;
+            private readonly ContextualSettingsTarget target;
+            private readonly int priority;
+            private readonly long frame;
+
+            internal RegistrationKey(string consumerId, ContextualHitRect rect,
+                ContextualSettingsTarget target, int priority, long frame)
+            {
+                this.consumerId = consumerId;
+                this.rect = rect;
+                this.target = target;
+                this.priority = priority;
+                this.frame = frame;
+            }
+
+            public bool Equals(RegistrationKey other) => consumerId == other.consumerId &&
+                rect.Equals(other.rect) && TargetsEqual(target, other.target) &&
+                priority == other.priority && frame == other.frame;
+
+            public override bool Equals(object obj) => obj is RegistrationKey other && Equals(other);
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int hash = consumerId.GetHashCode();
+                    hash = (hash * 397) ^ rect.GetHashCode();
+                    hash = (hash * 397) ^ (int)target.Level;
+                    hash = (hash * 397) ^ (target.SettingId == null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(target.SettingId));
+                    hash = (hash * 397) ^ (target.FallbackGroupId == null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(target.FallbackGroupId));
+                    hash = (hash * 397) ^ priority;
+                    return (hash * 397) ^ frame.GetHashCode();
+                }
+            }
         }
 
         private static int Compare(
@@ -238,7 +286,7 @@ namespace Spine.UI.ContextualSettings
 
     internal sealed class DeferredContextualActionQueue
     {
-        private Action pending;
+        private volatile Action pending;
 
         internal bool HasPending => pending != null;
 
@@ -253,10 +301,16 @@ namespace Spine.UI.ContextualSettings
             return true;
         }
 
-        internal bool Drain(Action<Exception> onFailure = null)
+        internal Action Take()
         {
             Action action = pending;
             pending = null;
+            return action;
+        }
+
+        internal bool Drain(Action<Exception> onFailure = null)
+        {
+            Action action = Take();
             if (action == null)
             {
                 return false;

@@ -272,8 +272,16 @@ namespace Spine.UI.SettingsFramework
         internal static float Ceiling(float value, float scale) =>
             (float)Math.Ceiling(value * scale) / scale;
 
-        internal static float Wheel(float offset, float delta, float scale) =>
-            (float)Math.Round(offset * scale + delta * WheelPixels, MidpointRounding.AwayFromZero) / scale;
+        internal static float WheelEvent(float position, float delta, float scale, ref float remainder)
+        {
+            // IMGUI reports three wheel units per Windows detent. Preserve
+            // fractional physical pixels so smooth scrolling can accumulate.
+            float pixels = delta * (WheelPixels / 3f) + remainder;
+            float whole = (float)Math.Truncate(pixels);
+            remainder = pixels - whole;
+            return position + whole / scale;
+        }
+
 
         internal static float Clamp(float offset, float contentHeight, float viewportHeight, float scale) =>
             Math.Max(0f, Math.Min(Snap(offset, scale), Snap(contentHeight - viewportHeight, scale)));
