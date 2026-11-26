@@ -60,7 +60,7 @@ Require-Source $widgets '(?s)currentLabel = ResolveEnumLabel\(.*?optionLabel = R
 
 Require-Source $drawer 'if \(Overflows\)\s*\{\s*Width = ScrollContentWidth\(viewport.width, true\);' 'Reserve the scrollbar gutter in the tree row and its selection highlight.'
 Require-Source $drawer '_measuredListWidth = ScrollContentWidth\(rect.width, pixelScroll\);' 'Reserve the scrollbar gutter before measuring either settings layout.'
-Require-Source $drawer '(?s)Rect viewRect = new Rect\(0f, 0f, _measuredListWidth, viewHeight\);.*?Widgets.BeginScrollView\(listRect, ref _scrollPosition, viewRect\);.*?Rect rowRect = new Rect\(0f, top, viewRect.width, height\);' 'Flat and tree settings rows must draw at the same width used for measurement.'
+Require-Source $drawer '(?s)Rect viewRect = new Rect\(0f, 0f, _measuredListWidth, viewHeight\);.*?Widgets.BeginScrollView\(listRect, ref _scrollPosition, viewRect\);.*?Rect rowRect = new Rect\(0f, top \+ topPadding, viewRect.width, height - topPadding\);' 'Flat and tree settings rows use the measured width and keep their bottom edge after top padding.'
 Require-Source $drawer 'viewport.width = ScrollContentWidth\(viewport.width, true\);' 'Keep the tree and content clip clear of the scrollbar gutter.'
 
 $scrollbarDimensions = [regex]::Matches($drawer, '(?m)^        private const float Scrollbar(?:Width|Gutter) = [^;]+;').Value -join "`n"

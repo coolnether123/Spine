@@ -11,8 +11,10 @@ function MethodSource([string]$name) {
 $methods = @('TryHandleSearchResultDoubleClick', 'JumpToSetting', 'ClearSearch') |
     ForEach-Object { MethodSource $_ }
 $constants = [regex]::Matches($drawer, 'private const float SearchResultDoubleClick\w+ = [^;]+;').Value
-$dispatch = [regex]::Match($drawer, '(?ms)^                    Event evt = Event.current;.*?^                        onSettingsChanged, heading\?\.Label \?\? GetSettingLabel\(def\)\);')
-if (-not $dispatch.Success -or $dispatch.Value -notmatch 'if \(!generated && isSearching && pointerInList\)') {
+$inputDispatch = [regex]::Match($drawer, '(?ms)^                    Event evt = Event.current;.*?^                        TryHandleSearchResultDoubleClick\(rowRect, def, settingsObject, viewMode, rect.height\);')
+$rowDispatch = [regex]::Match($drawer, '(?ms)^                    DrawFocusedSettingHighlight\(rowRect, def, depths\[i\]\);\s*DrawSettingRow\(rowRect,.*?^                        _measuredRows.SuppressionHeights\[i\]\);')
+if (-not $inputDispatch.Success -or -not $rowDispatch.Success -or
+    $inputDispatch.Value -notmatch 'if \(!generated && isSearching && pointerInList\)') {
     throw 'Missing search-aware production row dispatch.'
 }
 
@@ -44,7 +46,13 @@ public sealed class SettingsSearchClickTests
     }
     static class Time { public static float realtimeSinceStartup; }
     sealed class SettingDefinition { public string Id; public object HeaderColor; }
-    sealed class Section { public string Label; }
+    enum SettingsHeadingStyle { Tree }
+    static class SettingsDocument {
+        public static SettingsHeadingStyle HeadingStyle(bool enabled, Section heading, int depth) => SettingsHeadingStyle.Tree;
+    }
+    sealed class Section { public string HeadingLabel; }
+    sealed class MeasuredRows { public float[] SuppressionHeights = { 0f }; }
+    readonly MeasuredRows _measuredRows = new MeasuredRows();
     sealed class SettingsSearchWidget {
         public bool ResetCalled, UnfocusCalled;
         public void Reset() { ResetCalled = true; }
@@ -77,7 +85,8 @@ public sealed class SettingsSearchClickTests
     void DrawFocusedSettingHighlight(Rect row, SettingDefinition def, int depth) { }
     string GetSettingLabel(SettingDefinition def) { return def.Id; }
     void DrawSettingRow(Rect row, SettingDefinition def, object state, bool disabled,
-        object suppression, int depth, object color, Action changed, string label) {
+        object suppression, int depth, object color, Action changed, string label,
+        SettingsHeadingStyle? style, float suppressionHeight) {
         if (label == GeneratedHeading) return;
         var evt = Event.current;
         if (!disabled && evt != null && evt.type == EventType.MouseDown &&
@@ -98,10 +107,11 @@ public sealed class SettingsSearchClickTests
         int i = 0;
         int[] depths = { 0 };
         object[] sectionColors = { null };
-        var heading = generated ? new Section { Label = GeneratedHeading } : null;
+        var heading = generated ? new Section { HeadingLabel = GeneratedHeading } : null;
+        bool pixelScroll = true;
         Action onSettingsChanged = () => { callbacks++; settings.Saves++; };
         OnSettingInteracted = (definition, state) => { interactions++; };
-'@ + $dispatch.Value + @'
+'@ + $inputDispatch.Value + "`n" + $rowDispatch.Value + @'
     }
     bool Gesture() {
         return TryHandleSearchResultDoubleClick(new Rect { height = 32 }, target,
