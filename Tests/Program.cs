@@ -30,6 +30,8 @@ namespace Spine.Tests
             Run("compact settings presentation thresholds", TestSettingsPresentationPolicy);
             Run("settings navigation preserves exact identity and unavailable fallback", TestSettingsNavigation);
             Run("transfer actions and contextual hints share a footer row", TestSettingsFooterRows);
+            Run("settings document cache tracks visible rows and presentation inputs", TestSettingsDocumentCache);
+            Run("pinned settings leave the pixel document and fit its viewport", TestSettingsPins);
             Run("tree document order is stable across section jumps", TestSettingsDocument);
             Run("every tree label is the title of its document heading", TestNavigationHeadings);
             Run("every heading can reach the viewport top at both UI scales", TestNavigationHeadingJumps);
@@ -54,6 +56,52 @@ namespace Spine.Tests
             Equal(1, SettingsPresentationPolicy.FooterRows(false, true), "the contextual hint uses one row");
             Equal(2, 1 + SettingsPresentationPolicy.FooterRows(true, true),
                 "transfer actions, hint and the native close button occupy two rows");
+        }
+
+        private static void TestSettingsDocumentCache()
+        {
+            var setting = new SettingDefinition { Id = "first" };
+            var rows = new List<SettingDefinition> { setting };
+            var settings = new object();
+            var filters = new SettingsFilterDefinition[0];
+            var filter = new SettingsFilterDefinition();
+            var cache = new SettingsDocumentCache();
+            var document = new SettingsDocument(rows, filters, filters, (row, candidate) => int.MaxValue);
+            bool Matches(string query = "", SettingsViewMode view = SettingsViewMode.Advanced,
+                float width = 600f, float scale = 1f, SettingsFilterDefinition active = null) =>
+                cache.Matches(rows, settings, filters, active, query, view, width, scale);
+            cache.Store(document, rows, settings, filters, null, "", SettingsViewMode.Advanced, 600f, 1f);
+            Require(Matches() && ReferenceEquals(document, cache.Document), "repeated frames reuse the document");
+            Require(!Matches(query: "drag"), "typing invalidates");
+            Require(!Matches(active: filter), "changing Filter invalidates");
+            Require(!Matches(view: SettingsViewMode.Simple), "switching view invalidates");
+            Require(!Matches(width: 601f), "changing width invalidates");
+            Require(!Matches(scale: 0.8f), "changing scale invalidates");
+            rows[0] = new SettingDefinition { Id = "second" };
+            Require(!Matches(), "visible definition changes invalidate even when the count matches");
+            rows[0] = setting;
+            cache.Invalidate();
+            Require(!Matches(), "a setting write invalidates predicate ownership");
+        }
+
+        private static void TestSettingsPins()
+        {
+            var top = new SettingDefinition { Id = "top", Pin = SettingPin.Top };
+            var bottom = new SettingDefinition { Id = "bottom", Pin = SettingPin.Bottom };
+            var first = new SettingDefinition { Id = "first" };
+            var second = new SettingDefinition { Id = "second" };
+            var visible = new List<SettingDefinition> { first, bottom, top, second };
+            var pinnedTop = new List<SettingDefinition>();
+            var pinnedBottom = new List<SettingDefinition>();
+            var scrolling = new List<SettingDefinition>();
+            SettingsPinLayout.Partition(visible, pinnedTop, pinnedBottom, scrolling);
+            var filters = new SettingsFilterDefinition[0];
+            var document = new SettingsDocument(scrolling, filters, filters, (row, filter) => int.MaxValue);
+            Require(pinnedTop.SequenceEqual(new[] { top }), "the top band owns its setting");
+            Require(pinnedBottom.SequenceEqual(new[] { bottom }), "the bottom band owns its setting");
+            Require(document.Rows.SequenceEqual(new[] { first, second }), "the pixel document owns only scrolling settings");
+            Require(SettingsPinLayout.Fits(24f, 24f, 6f, 120f), "small bands fit with their gaps");
+            Require(!SettingsPinLayout.Fits(24f, 24f, 6f, 110f), "band gaps count toward the viewport limit");
         }
 
         private static void TestSettingsDocument()

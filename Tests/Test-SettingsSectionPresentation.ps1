@@ -9,13 +9,13 @@ function Require-Source([string]$source, [string]$pattern, [string]$message) {
 }
 
 # These source contracts cover Unity draw calls that the pure executable cannot run.
-Require-Source $drawer '(?s)DrawHeader\(headerRect, ref viewMode\);.*?_showNavigation = viewMode == SettingsViewMode.Advanced && categories.Count > 0;.*?new SettingsDocument\(visibleSettings, categories, Filters,' 'Apply view mode and real filters before building the table of contents.'
+Require-Source $drawer '(?s)DrawHeader\(headerRect, ref viewMode\);.*?_showNavigation = viewMode == SettingsViewMode.Advanced && categories.Count > 0;.*?PartitionPinnedEntries\(rect, visibleSettings,.*?new SettingsDocument\(_scrollingSettings, categories, Filters,' 'Apply view mode and real filters before building the table of contents.'
 Require-Source $drawer '(?s)BeginPixelScroll\(listRect, ref _scrollPosition, viewHeight\);\s*SettingsDocument.Section section = document.SectionAt\(geometry.IndexAt\(_scrollPosition.y \+ listRect.height \* 0.2f\)\);' 'Track the row one fifth down the right pane after scrolling.'
 Require-Source $drawer '(?s)if \(_revealCurrentSection && activeIndex >= 0\).*?_categoryScrollPosition.y = SettingsPrimaryNavigation.RevealScroll' 'Scroll spy reveals the active tree row using only the left scroll state.'
-Require-Source $drawer '(?s)private List<SettingsFilterDefinition> PrimaryCategories\(\).*?Filters.Where\(SettingsPrimaryNavigation.IsCategory\)' 'Small and unmarked consumers must retain the simple list.'
+Require-Source $drawer '(?s)private List<SettingsFilterDefinition> PrimaryCategories\(\).*?SettingsPrimaryNavigation.IsCategory\(filter\).*?_primaryCategories.Add\(filter\)' 'Small and unmarked consumers must retain the simple list.'
 Require-Source $drawer '(?s)for \(int index = 0; !_useLightSectionStyle && index < rows.Count; index\+\+\).*?SettingWidgets.DrawSectionPanel\(' 'Unmarked settings must retain their original section panels.'
 Require-Source $drawer '(?s)if \(_useLightSectionStyle && StartsSectionPanel\(def\)\).*?rect.y \+= LightSectionTopSpace;.*?rect.height -= LightSectionTopSpace \+ LightSectionBottomSpace;' 'Light header spacing must be removed from the control rectangle.'
-Require-Source $drawer '(?s)float sectionSpace = _useLightSectionStyle && StartsSectionPanel\(def\).*?LightSectionTopSpace \+ LightSectionBottomSpace.*?return controlHeight \+ sectionSpace \+ MeasureSuppressionHeight' 'Scroll and focus measurement must include the same header spacing.'
+Require-Source $drawer '(?s)float sectionSpace = _useLightSectionStyle && StartsSectionPanel\(def\).*?LightSectionTopSpace \+ LightSectionBottomSpace.*?return controlHeight \+ sectionSpace \+\s*\(suppressionHeight \?\? MeasureSuppressionHeight' 'Scroll and focus measurement must include the same header spacing.'
 Require-Source $drawer '(?s)SettingWidgets.DrawHeaderBool\(.*?disabled,\s*_useLightSectionStyle, headingStyle == SettingsHeadingStyle.Tree\)' 'Header toggles must receive the light style without losing their control.'
 Require-Source $drawer '(?s)SettingWidgets.DrawHeader\(contentRect, label, sectionColor \?\? def.HeaderColor,\s*_useLightSectionStyle, headingStyle == SettingsHeadingStyle.Tree\)' 'Plain headers must receive the same opt-in style.'
 Require-Source $widgets 'return DrawHeaderBool\(rect, label, ref value, headerColor, tooltip, disabled, false\);' 'Existing public toggle callers must retain the original style.'
@@ -58,7 +58,7 @@ Require-Source $drawer 'heading\?\.HeadingLabel \?\? GetSettingLabel\(def\)' 'Th
 Require-Source $drawer '(?s)geometry\.ContentHeight\(listRect.height,.*?geometry\.HeadingTop\(anchor,' 'The jump and bottom padding must use the rendered heading position.'
 Require-Source $widgets '(?s)currentLabel = ResolveEnumLabel\(.*?optionLabel = ResolveEnumLabel\(.*?SettingsOptionLabels\.Readable' 'The selected value and each menu option use the localized display path.'
 
-Require-Source $drawer 'if \(railOverflows\)\s*\{\s*width = ScrollContentWidth\(navigationRect.width, true\);' 'Reserve the scrollbar gutter in the tree row and its selection highlight.'
+Require-Source $drawer 'if \(Overflows\)\s*\{\s*Width = ScrollContentWidth\(viewport.width, true\);' 'Reserve the scrollbar gutter in the tree row and its selection highlight.'
 Require-Source $drawer '_measuredListWidth = ScrollContentWidth\(rect.width, pixelScroll\);' 'Reserve the scrollbar gutter before measuring either settings layout.'
 Require-Source $drawer '(?s)Rect viewRect = new Rect\(0f, 0f, _measuredListWidth, viewHeight\);.*?Widgets.BeginScrollView\(listRect, ref _scrollPosition, viewRect\);.*?Rect rowRect = new Rect\(0f, top, viewRect.width, height\);' 'Flat and tree settings rows must draw at the same width used for measurement.'
 Require-Source $drawer 'viewport.width = ScrollContentWidth\(viewport.width, true\);' 'Keep the tree and content clip clear of the scrollbar gutter.'

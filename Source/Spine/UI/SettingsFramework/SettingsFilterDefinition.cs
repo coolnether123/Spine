@@ -147,6 +147,75 @@ namespace Spine.UI.SettingsFramework
         internal Section SectionAt(int rowIndex) => Sections.FindLast(section => section.Start <= rowIndex);
     }
 
+    internal sealed class SettingsDocumentCache
+    {
+        private readonly List<SettingDefinition> _rows = new List<SettingDefinition>();
+        private object _settings;
+        private IReadOnlyList<SettingsFilterDefinition> _filters;
+        private SettingsFilterDefinition _activeFilter;
+        private string _query;
+        private SettingsViewMode _view;
+        private float _width;
+        private float _scale;
+
+        internal SettingsDocument Document { get; private set; }
+
+        internal bool Matches(IReadOnlyList<SettingDefinition> rows, object settings,
+            IReadOnlyList<SettingsFilterDefinition> filters, SettingsFilterDefinition activeFilter,
+            string query, SettingsViewMode view, float width, float scale)
+        {
+            if (Document == null || _rows.Count != rows.Count || !ReferenceEquals(_settings, settings) ||
+                !ReferenceEquals(_filters, filters) || !ReferenceEquals(_activeFilter, activeFilter) ||
+                _query != query || _view != view || _width != width || _scale != scale)
+                return false;
+
+            for (int i = 0; i < rows.Count; i++)
+                if (!ReferenceEquals(_rows[i], rows[i])) return false;
+            return true;
+        }
+
+        internal void Store(SettingsDocument document, List<SettingDefinition> rows, object settings,
+            IReadOnlyList<SettingsFilterDefinition> filters, SettingsFilterDefinition activeFilter,
+            string query, SettingsViewMode view, float width, float scale)
+        {
+            Document = document;
+            _rows.Clear();
+            _rows.AddRange(rows);
+            _settings = settings;
+            _filters = filters;
+            _activeFilter = activeFilter;
+            _query = query;
+            _view = view;
+            _width = width;
+            _scale = scale;
+        }
+
+        internal void Invalidate() => Document = null;
+    }
+
+    internal static class SettingsPinLayout
+    {
+        internal static void Partition(List<SettingDefinition> visible, List<SettingDefinition> top,
+            List<SettingDefinition> bottom, List<SettingDefinition> scrolling)
+        {
+            top.Clear();
+            bottom.Clear();
+            scrolling.Clear();
+            foreach (var setting in visible)
+            {
+                switch (setting.Pin)
+                {
+                    case SettingPin.Top: top.Add(setting); break;
+                    case SettingPin.Bottom: bottom.Add(setting); break;
+                    default: scrolling.Add(setting); break;
+                }
+            }
+        }
+
+        internal static bool Fits(float top, float bottom, float gap, float total) =>
+            top + bottom + (top > 0f ? gap : 0f) + (bottom > 0f ? gap : 0f) <= total * 0.5f;
+    }
+
     internal struct SettingsSearchPosition
     {
         private bool _searching;

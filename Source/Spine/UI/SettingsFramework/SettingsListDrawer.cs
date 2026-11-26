@@ -45,6 +45,12 @@ namespace Spine.UI.SettingsFramework
         private readonly SettingsSearchWidget _searchWidget = new SettingsSearchWidget();
         private readonly HashSet<string> _expandedSections = new HashSet<string>(StringComparer.Ordinal) { "" };
         private SettingsDocument.Section _currentSection;
+        private readonly SettingsDocumentCache _documentCache = new SettingsDocumentCache();
+        private readonly List<SettingsFilterDefinition> _primaryCategories = new List<SettingsFilterDefinition>();
+        private IReadOnlyList<SettingsFilterDefinition> _categoryFilters;
+        private MeasuredRows _measuredRows;
+        private RailLayout _railLayout;
+        private int _expansionRevision;
         private bool _revealCurrentSection;
         private SettingsFilterDefinition _jumpCategory;
         private SettingsFilterDefinition _jumpChild;
@@ -403,9 +409,15 @@ namespace Spine.UI.SettingsFramework
 
         private List<SettingsFilterDefinition> PrimaryCategories()
         {
-            return Filters != null
-                ? Filters.Where(SettingsPrimaryNavigation.IsCategory).ToList()
-                : new List<SettingsFilterDefinition>();
+            if (!ReferenceEquals(_categoryFilters, Filters))
+            {
+                _categoryFilters = Filters;
+                _primaryCategories.Clear();
+                if (Filters != null)
+                    foreach (var filter in Filters)
+                        if (SettingsPrimaryNavigation.IsCategory(filter)) _primaryCategories.Add(filter);
+            }
+            return _primaryCategories;
         }
 
         private void SelectCategory(SettingsFilterDefinition category, SettingsFilterDefinition child = null)
@@ -413,22 +425,31 @@ namespace Spine.UI.SettingsFramework
             _jumpCategory = category;
             _jumpChild = child;
             _sectionJumpPending = true;
-            _expandedSections.Add(category?.Id ?? "");
+            ExpandCategory(category);
         }
 
-        private Rect DrawPrimaryNavigation(Rect rect, SettingsDocument document)
+        private void ExpandCategory(SettingsFilterDefinition category)
         {
-            var entries = new List<NavigationRow>();
-            foreach (var group in document.Sections.GroupBy(section => section.Category))
-            {
-                var children = group.Where(section => section.Child != null).ToList();
-                var parent = group.FirstOrDefault(section => section.Child == null);
-                if (parent != null) entries.Add(new NavigationRow(parent, children.Count > 0));
-                if (_expandedSections.Contains(group.Key?.Id ?? ""))
-                    entries.AddRange(children.Select(section => new NavigationRow(section, false)));
-            }
+            if (_expandedSections.Add(category?.Id ?? "")) _expansionRevision++;
+        }
 
+        private Rect NavigationContentRect(Rect rect)
+        {
+            float width = SettingsPrimaryNavigation.SidebarWidth(rect.width);
+            return width == 0f
+                ? new Rect(rect.x, rect.y + RowHeight + ToolbarGap, rect.width,
+                    Mathf.Max(0f, rect.height - RowHeight - ToolbarGap))
+                : new Rect(rect.x + width + ToolbarGap, rect.y,
+                    Mathf.Max(0f, rect.width - width - ToolbarGap), rect.height);
+        }
+
+        private void DrawPrimaryNavigation(Rect rect, SettingsDocument document)
+        {
             float navigationWidth = SettingsPrimaryNavigation.SidebarWidth(rect.width);
+            Rect navigationRect = SnapViewport(new Rect(rect.x, rect.y, navigationWidth, rect.height));
+            if (_railLayout == null || !_railLayout.Matches(document, navigationRect, _expansionRevision))
+                _railLayout = new RailLayout(document, navigationRect, _expandedSections, _expansionRevision);
+            var entries = _railLayout.Entries;
             if (navigationWidth == 0f)
             {
                 string label = _currentSection?.Label ?? AllSettingsFilterLabel;
@@ -448,19 +469,12 @@ namespace Spine.UI.SettingsFramework
                     }
                     Find.WindowStack.Add(new FloatMenu(options));
                 }
-                return new Rect(rect.x, rect.y + RowHeight + ToolbarGap, rect.width,
-                    Mathf.Max(0f, rect.height - RowHeight - ToolbarGap));
+                return;
             }
 
-            Rect navigationRect = SnapViewport(new Rect(rect.x, rect.y, navigationWidth, rect.height));
-            float width = navigationRect.width - 4f;
-            SettingsScrollGeometry geometry = MeasureRail(entries, width);
-            bool railOverflows = geometry.Height > navigationRect.height;
-            if (railOverflows)
-            {
-                width = ScrollContentWidth(navigationRect.width, true);
-                geometry = MeasureRail(entries, width);
-            }
+            float width = _railLayout.Width;
+            SettingsScrollGeometry geometry = _railLayout.Geometry;
+            bool railOverflows = _railLayout.Overflows;
             int activeIndex = entries.FindIndex(entry => _currentSection != null &&
                 ReferenceEquals(entry.Category, _currentSection.Category) && ReferenceEquals(entry.Child, _currentSection.Child));
             if (activeIndex < 0 && _currentSection != null)
@@ -511,8 +525,49 @@ namespace Spine.UI.SettingsFramework
             float dividerWidth = SettingsPrimaryNavigation.RailDividerWidth(Prefs.UIScale);
             Widgets.DrawBoxSolid(new Rect(navigationRect.xMax, navigationRect.y, dividerWidth, navigationRect.height),
                 new Color(0.7f, 0.7f, 0.7f, 0.24f));
-            return new Rect(rect.x + navigationWidth + ToolbarGap, rect.y,
-                rect.width - navigationWidth - ToolbarGap, rect.height);
+        }
+
+        private sealed class RailLayout
+        {
+            internal readonly List<NavigationRow> Entries = new List<NavigationRow>();
+            internal readonly SettingsScrollGeometry Geometry;
+            internal readonly float Width;
+            internal readonly bool Overflows;
+            private readonly SettingsDocument _document;
+            private readonly Vector2 _size;
+            private readonly float _scale;
+            private readonly int _revision;
+
+            internal RailLayout(SettingsDocument document, Rect viewport, HashSet<string> expanded, int revision)
+            {
+                _document = document;
+                _size = viewport.size;
+                _scale = Prefs.UIScale;
+                _revision = revision;
+                foreach (var group in document.Sections.GroupBy(section => section.Category))
+                {
+                    var parent = group.FirstOrDefault(section => section.Child == null);
+                    bool hasChildren = group.Any(section => section.Child != null);
+                    if (parent != null) Entries.Add(new NavigationRow(parent, hasChildren));
+                    if (expanded.Contains(group.Key?.Id ?? ""))
+                        foreach (var section in group)
+                            if (section.Child != null) Entries.Add(new NavigationRow(section, false));
+                }
+
+                if (viewport.width <= 0f) return;
+                Width = Mathf.Max(1f, viewport.width - 4f);
+                Geometry = MeasureRail(Entries, Width);
+                Overflows = Geometry.Height > viewport.height;
+                if (Overflows)
+                {
+                    Width = ScrollContentWidth(viewport.width, true);
+                    Geometry = MeasureRail(Entries, Width);
+                }
+            }
+
+            internal bool Matches(SettingsDocument document, Rect viewport, int revision) =>
+                ReferenceEquals(_document, document) && _size.Equals(viewport.size) &&
+                _scale == Prefs.UIScale && _revision == revision;
         }
 
         private static SettingsScrollGeometry MeasureRail(List<NavigationRow> entries, float width) =>
@@ -542,8 +597,9 @@ namespace Spine.UI.SettingsFramework
                 Widgets.DrawBoxSolid(stroke, color);
             }
 
-            if (Widgets.ButtonInvisible(disclosure) && !_expandedSections.Remove(id))
-                _expandedSections.Add(id);
+            if (!Widgets.ButtonInvisible(disclosure)) return;
+            if (!_expandedSections.Remove(id)) _expandedSections.Add(id);
+            _expansionRevision++;
         }
 
         private sealed class NavigationRow
@@ -817,60 +873,56 @@ namespace Spine.UI.SettingsFramework
                 RevealDisabledAncestorChain(_pendingFocusSettingId);
 
             var visibleSettings = BuildVisibleSettings(settingsObject, viewMode, isSearching);
-            SettingsDocument document = null;
-            if (_showNavigation)
-            {
-                document = new SettingsDocument(visibleSettings, categories, Filters,
-                    (setting, filter) => FilterMatchDistance(setting, settingsObject, filter), AllSettingsFilterLabel, isSearching);
-                if (document.Sections.Count > 0)
-                    rect = DrawPrimaryNavigation(rect, document);
-            }
-
-            bool pixelScroll = document != null;
-            if (pixelScroll) rect = SnapViewport(rect);
+            bool pixelScroll = _showNavigation;
+            Rect fullRect = rect;
+            if (pixelScroll && visibleSettings.Count > 0) rect = SnapViewport(NavigationContentRect(rect));
             _measuredListWidth = ScrollContentWidth(rect.width, pixelScroll);
             if (visibleSettings.Count == 0)
             {
                 _currentSection = null;
+                _documentCache.Invalidate();
                 DrawEmptyState(rect, settingsObject, ref viewMode);
                 return;
             }
 
-            Rect listRect = pixelScroll ? rect : PartitionPinnedEntries(rect, visibleSettings, settingsObject, onSettingsChanged);
-            List<SettingDefinition> rows = document?.Rows ?? _scrollingSettings;
-            var depths = new int[rows.Count];
-            var heights = new float[rows.Count];
-            var sectionColors = new Color?[rows.Count];
-            var navigationHeadings = pixelScroll ? new SettingsDocument.Section[rows.Count] : null;
-            SettingDefinition activeHeading = null;
-            int headingDepth = 0;
-            int nextSection = 0;
-            for (int i = 0; i < rows.Count; i++)
+            Rect listRect = PartitionPinnedEntries(rect, visibleSettings, settingsObject, onSettingsChanged);
+            if (_scrollingSettings.Count == 0)
             {
-                while (pixelScroll && nextSection < document.Sections.Count && document.Sections[nextSection].Start == i)
-                {
-                    activeHeading = null;
-                    var section = document.Sections[nextSection++];
-                    if (section.HasHeading) navigationHeadings[i] = section;
-                }
-                SettingsDocument.Section heading = navigationHeadings?[i];
-                SettingDefinition row = rows[i];
-                int depth = _hierarchy.GetDepth(row);
-                bool startsSection = StartsSectionPanel(row);
-                depths[i] = pixelScroll && (isSearching || heading != null)
-                    ? 0
-                    : !startsSection && activeHeading != null ? Mathf.Max(depth, headingDepth + 1) : depth;
-                heights[i] = MeasureRowHeight(row, settingsObject, pixelScroll ? depths[i] : depth, heading?.HeadingLabel,
-                    pixelScroll ? SettingsDocument.HeadingStyle(true, heading, depths[i]) : (SettingsHeadingStyle?)null);
-                sectionColors[i] = activeHeading?.HeaderColor;
-                if (startsSection)
-                {
-                    activeHeading = row;
-                    headingDepth = depths[i];
-                }
+                _currentSection = null;
+                _documentCache.Invalidate();
+                return;
             }
 
-            SettingsScrollGeometry geometry = pixelScroll ? new SettingsScrollGeometry(heights, Prefs.UIScale) : null;
+            SettingsDocument document = null;
+            if (pixelScroll)
+            {
+                float scale = Prefs.UIScale;
+                if (!_documentCache.Matches(_scrollingSettings, settingsObject, Filters, _toolbarFilter,
+                    _searchQuery, viewMode, _measuredListWidth, scale))
+                {
+                    document = new SettingsDocument(_scrollingSettings, categories, Filters,
+                        (setting, filter) => FilterMatchDistance(setting, settingsObject, filter),
+                        AllSettingsFilterLabel, isSearching);
+                    _documentCache.Store(document, _scrollingSettings, settingsObject, Filters, _toolbarFilter,
+                        _searchQuery, viewMode, _measuredListWidth, scale);
+                }
+                else document = _documentCache.Document;
+
+                DrawPrimaryNavigation(fullRect, document);
+                listRect = SnapViewport(listRect);
+            }
+            else _documentCache.Invalidate();
+
+            List<SettingDefinition> rows = document?.Rows ?? _scrollingSettings;
+            // Labels and suppression notices can change with another mod or a preview.
+            if (!pixelScroll || _measuredRows == null || !_measuredRows.Matches(this, document, settingsObject))
+                _measuredRows = new MeasuredRows(this, document, rows, settingsObject, isSearching);
+
+            var depths = _measuredRows.Depths;
+            var heights = _measuredRows.Heights;
+            var sectionColors = _measuredRows.SectionColors;
+            var navigationHeadings = _measuredRows.Headings;
+            SettingsScrollGeometry geometry = _measuredRows.Geometry;
             float clearFilterRowHeight = _toolbarFilter != null ? RowHeight + 8f : 0f;
             float rowsHeight = geometry?.Height ?? heights.Sum();
             float viewHeight = rowsHeight + clearFilterRowHeight;
@@ -914,7 +966,7 @@ namespace Spine.UI.SettingsFramework
                 if (!ReferenceEquals(section.Category, _currentSection?.Category) ||
                     !ReferenceEquals(section.Child, _currentSection?.Child) || _currentSection == null)
                 {
-                    _expandedSections.Add(section.Category?.Id ?? "");
+                    ExpandCategory(section.Category);
                     _revealCurrentSection = true;
                 }
                 _currentSection = section;
@@ -984,7 +1036,8 @@ namespace Spine.UI.SettingsFramework
                     DrawFocusedSettingHighlight(rowRect, def, depths[i]);
                     DrawSettingRow(rowRect, def, settingsObject, disabled, suppression, depths[i], sectionColors[i],
                         onSettingsChanged, heading?.HeadingLabel ?? GetSettingLabel(def),
-                        pixelScroll ? SettingsDocument.HeadingStyle(true, heading, depths[i]) : (SettingsHeadingStyle?)null);
+                        pixelScroll ? SettingsDocument.HeadingStyle(true, heading, depths[i]) : (SettingsHeadingStyle?)null,
+                        _measuredRows.SuppressionHeights[i]);
                     curY += height;
                 }
 
@@ -996,6 +1049,107 @@ namespace Spine.UI.SettingsFramework
                 if (pixelScroll) EndPixelScroll();
                 else Widgets.EndScrollView();
             }
+        }
+
+        private sealed class MeasuredRows
+        {
+            internal readonly int[] Depths;
+            internal readonly float[] Heights;
+            internal readonly float[] SuppressionHeights;
+            internal readonly Color?[] SectionColors;
+            internal readonly SettingsDocument.Section[] Headings;
+            internal readonly SettingsScrollGeometry Geometry;
+            private readonly SettingsDocument _document;
+            private readonly RowText[] _texts;
+            private readonly bool _showReset;
+            private readonly float _rowHeight;
+            private readonly float _indent;
+
+            internal MeasuredRows(SettingsListDrawer drawer, SettingsDocument document,
+                List<SettingDefinition> rows, object settingsObject, bool searching)
+            {
+                _document = document;
+                _rowHeight = drawer.RowHeight;
+                _indent = drawer.IndentPerLevel;
+                _showReset = drawer.ShowResetIcons;
+                Depths = new int[rows.Count];
+                Heights = new float[rows.Count];
+                SuppressionHeights = new float[rows.Count];
+                SectionColors = new Color?[rows.Count];
+                Headings = document != null ? new SettingsDocument.Section[rows.Count] : null;
+                _texts = document != null ? new RowText[rows.Count] : null;
+                SettingDefinition activeHeading = null;
+                int headingDepth = 0;
+                int nextSection = 0;
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    while (document != null && nextSection < document.Sections.Count &&
+                        document.Sections[nextSection].Start == i)
+                    {
+                        activeHeading = null;
+                        var section = document.Sections[nextSection++];
+                        if (section.HasHeading) Headings[i] = section;
+                    }
+                    SettingsDocument.Section heading = Headings?[i];
+                    SettingDefinition row = rows[i];
+                    int depth = drawer._hierarchy.GetDepth(row);
+                    bool startsSection = StartsSectionPanel(row);
+                    Depths[i] = document != null && (searching || heading != null)
+                        ? 0
+                        : !startsSection && activeHeading != null ? Mathf.Max(depth, headingDepth + 1) : depth;
+                    var style = document == null ? (SettingsHeadingStyle?)null : SettingsDocument.HeadingStyle(true, heading, Depths[i]);
+                    var text = new RowText(drawer, row, settingsObject, heading?.HeadingLabel);
+                    if (_texts != null) _texts[i] = text;
+                    SuppressionHeights[i] = drawer.MeasureSuppressionHeight(row, text);
+                    Heights[i] = drawer.MeasureRowHeight(row, settingsObject,
+                        document == null ? depth : Depths[i], text.Label, style, SuppressionHeights[i]);
+                    SectionColors[i] = activeHeading?.HeaderColor;
+                    if (startsSection)
+                    {
+                        activeHeading = row;
+                        headingDepth = Depths[i];
+                    }
+                }
+                Geometry = document != null ? new SettingsScrollGeometry(Heights, Prefs.UIScale) : null;
+            }
+
+            internal bool Matches(SettingsListDrawer drawer, SettingsDocument document, object settingsObject)
+            {
+                if (!ReferenceEquals(_document, document) || _showReset != drawer.ShowResetIcons ||
+                    _rowHeight != drawer.RowHeight || _indent != drawer.IndentPerLevel)
+                    return false;
+
+                for (int i = 0; i < _texts.Length; i++)
+                {
+                    var text = new RowText(drawer, document.Rows[i], settingsObject, Headings[i]?.HeadingLabel);
+                    if (!_texts[i].Matches(text)) return false;
+                }
+                return true;
+            }
+        }
+
+        private readonly struct RowText
+        {
+            internal readonly string Label;
+            internal readonly string Reason;
+            internal readonly string SuppressionLink;
+            internal readonly string ExternalLink;
+
+            internal RowText(SettingsListDrawer drawer, SettingDefinition row, object settings, string label)
+            {
+                Label = label ?? drawer.GetSettingLabel(row);
+                SettingSuppression suppression = row.GetActiveSuppression(settings);
+                Reason = suppression?.ResolveReason(settings);
+                SuppressionLink = null;
+                ExternalLink = null;
+                if (string.IsNullOrEmpty(Reason)) return;
+                var suppressor = drawer._hierarchy.GetById(suppression.SuppressorSettingId);
+                if (suppressor != null) SuppressionLink = suppression.LinkLabel ?? drawer.GetSettingLabel(suppressor);
+                if (HasExternalSuppressionAction(suppression)) ExternalLink = suppression.ExternalActionLabel ?? "Open";
+            }
+
+            internal bool Matches(RowText text) => Label == text.Label && Reason == text.Reason &&
+                SuppressionLink == text.SuppressionLink && ExternalLink == text.ExternalLink;
         }
 
         private static Rect SnapViewport(Rect rect)
@@ -1063,46 +1217,12 @@ namespace Spine.UI.SettingsFramework
             object settingsObject,
             Action onSettingsChanged)
         {
-            _pinnedTop.Clear();
-            _pinnedBottom.Clear();
-            _scrollingSettings.Clear();
-
-            bool anyPinned = false;
-            for (int index = 0; index < visibleSettings.Count; index++)
-            {
-                if (visibleSettings[index].Pin != SettingPin.None)
-                {
-                    anyPinned = true;
-                    break;
-                }
-            }
-
-            if (!anyPinned)
-            {
-                _scrollingSettings.AddRange(visibleSettings);
-                return rect;
-            }
-
-            for (int index = 0; index < visibleSettings.Count; index++)
-            {
-                SettingDefinition def = visibleSettings[index];
-                switch (def.Pin)
-                {
-                    case SettingPin.Top:
-                        _pinnedTop.Add(def);
-                        break;
-                    case SettingPin.Bottom:
-                        _pinnedBottom.Add(def);
-                        break;
-                    default:
-                        _scrollingSettings.Add(def);
-                        break;
-                }
-            }
+            SettingsPinLayout.Partition(visibleSettings, _pinnedTop, _pinnedBottom, _scrollingSettings);
+            if (_pinnedTop.Count == 0 && _pinnedBottom.Count == 0) return rect;
 
             float topHeight = MeasureTotalHeight(_pinnedTop, settingsObject);
             float bottomHeight = MeasureTotalHeight(_pinnedBottom, settingsObject);
-            if (topHeight + bottomHeight > rect.height * 0.5f)
+            if (!SettingsPinLayout.Fits(topHeight, bottomHeight, PinnedBandGap, rect.height))
             {
                 _pinnedTop.Clear();
                 _pinnedBottom.Clear();
@@ -1198,7 +1318,8 @@ namespace Spine.UI.SettingsFramework
             Color? sectionColor,
             Action onSettingsChanged,
             string headingLabel = null,
-            SettingsHeadingStyle? headingStyle = null)
+            SettingsHeadingStyle? headingStyle = null,
+            float? suppressionHeight = null)
         {
             string suppressionReason = suppression?.ResolveReason(settingsObject);
             if (_useLightSectionStyle && StartsSectionPanel(def))
@@ -1209,7 +1330,7 @@ namespace Spine.UI.SettingsFramework
 
             bool hasNotice = !string.IsNullOrEmpty(suppressionReason);
             Rect controlRow = hasNotice
-                ? new Rect(rect.x, rect.y, rect.width, rect.height - MeasureSuppressionHeight(def, settingsObject))
+                ? new Rect(rect.x, rect.y, rect.width, rect.height - (suppressionHeight ?? MeasureSuppressionHeight(def, new RowText(this, def, settingsObject, headingLabel))))
                 : rect;
 
             float gutter = LeftGutter();
@@ -1862,7 +1983,7 @@ namespace Spine.UI.SettingsFramework
         }
 
         private float MeasureRowHeight(SettingDefinition def, object settingsObject, int? visualDepth = null,
-            string headingLabel = null, SettingsHeadingStyle? headingStyle = null)
+            string headingLabel = null, SettingsHeadingStyle? headingStyle = null, float? suppressionHeight = null)
         {
             int depth = visualDepth ?? _hierarchy.GetDepth(def);
             float labelWidth;
@@ -1890,7 +2011,8 @@ namespace Spine.UI.SettingsFramework
             float sectionSpace = _useLightSectionStyle && StartsSectionPanel(def)
                 ? LightSectionTopSpace + LightSectionBottomSpace
                 : 0f;
-            return controlHeight + sectionSpace + MeasureSuppressionHeight(def, settingsObject);
+            return controlHeight + sectionSpace +
+                (suppressionHeight ?? MeasureSuppressionHeight(def, new RowText(this, def, settingsObject, headingLabel)));
         }
 
         private static float MeasureText(string text, float width, GameFont font)
@@ -1910,18 +2032,14 @@ namespace Spine.UI.SettingsFramework
             }
         }
 
-        private float MeasureSuppressionHeight(SettingDefinition definition, object settingsObject)
+        private float MeasureSuppressionHeight(SettingDefinition definition, RowText text)
         {
-            SettingSuppression suppression = definition.GetActiveSuppression(settingsObject);
-            string reason = suppression?.ResolveReason(settingsObject);
-            if (string.IsNullOrEmpty(reason)) return 0f;
+            if (string.IsNullOrEmpty(text.Reason)) return 0f;
+
             float width = Mathf.Max(1f, _measuredListWidth - (_hierarchy.GetDepth(definition) + 1) * IndentPerLevel);
-            float height = MeasureText(reason, width, GameFont.Small) + 4f;
-            SettingDefinition suppressor = _hierarchy.GetById(suppression.SuppressorSettingId);
-            if (suppressor != null)
-                height += MeasureText(suppression.LinkLabel ?? GetSettingLabel(suppressor), width, GameFont.Small) + 4f;
-            if (HasExternalSuppressionAction(suppression))
-                height += MeasureText(suppression.ExternalActionLabel ?? "Open", width, GameFont.Small) + 4f;
+            float height = MeasureText(text.Reason, width, GameFont.Small) + 4f;
+            if (text.SuppressionLink != null) height += MeasureText(text.SuppressionLink, width, GameFont.Small) + 4f;
+            if (text.ExternalLink != null) height += MeasureText(text.ExternalLink, width, GameFont.Small) + 4f;
             return height;
         }
 
@@ -2514,6 +2632,7 @@ namespace Spine.UI.SettingsFramework
             object settingsObject,
             Action onSettingsChanged)
         {
+            _documentCache.Invalidate();
             ClearForcedVisibilityForControlledChildren(changedSetting);
             bool ancestorsChanged = EnableControllingAncestors(changedSetting, settingsObject);
             changedSetting?.OnChanged?.Invoke(settingsObject);
