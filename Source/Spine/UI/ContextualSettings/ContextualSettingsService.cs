@@ -175,8 +175,9 @@ namespace Spine.UI.ContextualSettings
             if (screenRect.width <= 0f || screenRect.height <= 0f) return false;
 
             Event evt = Event.current;
-            if (options.RegisterTooltip && evt != null &&
-                screenRect.Contains(GUIUtility.GUIToScreenPoint(evt.mousePosition)))
+            Vector2 screenMouse = evt == null ? Vector2.zero : GUIUtility.GUIToScreenPoint(evt.mousePosition);
+            bool pointerInside = evt != null && screenRect.Contains(screenMouse);
+            if (options.RegisterTooltip && pointerInside)
             {
                 string tooltip = ContextualTooltipComposition.FeatureOnly(
                     options.FeatureTooltip);
@@ -186,8 +187,10 @@ namespace Spine.UI.ContextualSettings
                 }
             }
 
+            bool contextualClick = pointerInside && evt.type == EventType.MouseDown &&
+                ContextualGesturePolicy.Matches(SpineUiPreferenceStore.Gesture, evt.button, evt.alt, evt.control, evt.shift);
             long frame = Time.frameCount;
-            if (evt != null && evt.type == EventType.Repaint)
+            if (evt != null && (evt.type == EventType.Repaint || contextualClick))
             {
                 using (LegacyBcl.Enter(Sync))
                 {
@@ -205,16 +208,8 @@ namespace Spine.UI.ContextualSettings
                 }
             }
 
-            if (evt == null ||
-                evt.type != EventType.MouseDown ||
-                !screenRect.Contains(GUIUtility.GUIToScreenPoint(evt.mousePosition)) ||
-                !ContextualGesturePolicy.Matches(SpineUiPreferenceStore.Gesture, evt.button, evt.alt, evt.control, evt.shift))
-            {
-                return false;
-            }
+            if (!contextualClick) return false;
 
-            Vector2 screenMouse = GUIUtility.GUIToScreenPoint(
-                evt.mousePosition);
             var pointerEvent = new ContextualPointerEvent(
                 ContextualPointerEventType.MouseDown,
                 0,
