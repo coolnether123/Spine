@@ -551,58 +551,61 @@ namespace Spine.UI.SettingsFramework
             DrawSettingLabel(labelRect, label, disabled);
 
             bool prevEnabled = GUI.enabled;
-            if (disabled)
+            Color prevColor = GUI.color;
+            try
             {
-                GUI.enabled = false;
-                GUI.color = Color.gray;
-            }
-
-            buttonRect.xMin = Mathf.Max(buttonRect.xMin, buttonRect.xMax - 220f);
-            string currentLabel = ResolveEnumLabel(
-                enumType,
-                currentValue,
-                labelProvider);
-
-            if (Widgets.ButtonText(buttonRect, currentLabel) && LegacyBcl.IsNotNull(enumType))
-            {
-                var options = new List<FloatMenuOption>();
-                var optionDescriptions = new Dictionary<FloatMenuOption, string>();
-                var seenValues = new HashSet<long>();
-                FloatMenuOption selectedOption = null;
-                long currentNumericValue = Convert.ToInt64(currentValue);
-                foreach (var enumValue in Enum.GetValues(enumType))
+                if (disabled)
                 {
-                    // Enum aliases are useful for serialized-setting migrations, but should not
-                    // create duplicate choices in the player-facing dropdown.
-                    if (!seenValues.Add(Convert.ToInt64(enumValue)))
-                    {
-                        continue;
-                    }
-
-                    var local = enumValue;
-                    string optionLabel = ResolveEnumLabel(
-                        enumType,
-                        local,
-                        labelProvider);
-                    var option = new FloatMenuOption(optionLabel, () => onSelected?.Invoke(local));
-                    options.Add(option);
-                    optionDescriptions[option] = ResolveEnumDescription(
-                        local,
-                        tooltip,
-                        descriptionProvider);
-                    if (Convert.ToInt64(local) == currentNumericValue)
-                    {
-                        selectedOption = option;
-                    }
+                    GUI.enabled = false;
+                    GUI.color = Color.gray;
                 }
 
-                Find.WindowStack.Add(new DescribedFloatMenu(options, selectedOption, label, tooltip, optionDescriptions));
-            }
+                buttonRect.xMin = Mathf.Max(buttonRect.xMin, buttonRect.xMax - 220f);
+                string currentLabel = ResolveEnumLabel(
+                    enumType,
+                    currentValue,
+                    labelProvider);
 
-            if (disabled)
+                if (Widgets.ButtonText(buttonRect, currentLabel) && LegacyBcl.IsNotNull(enumType))
+                {
+                    var options = new List<FloatMenuOption>();
+                    var optionDescriptions = new Dictionary<FloatMenuOption, string>();
+                    var seenValues = new HashSet<long>();
+                    FloatMenuOption selectedOption = null;
+                    long currentNumericValue = Convert.ToInt64(currentValue);
+                    foreach (var enumValue in Enum.GetValues(enumType))
+                    {
+                        // Enum aliases are useful for serialized-setting migrations, but should not
+                        // create duplicate choices in the player-facing dropdown.
+                        if (!seenValues.Add(Convert.ToInt64(enumValue)))
+                        {
+                            continue;
+                        }
+
+                        var local = enumValue;
+                        string optionLabel = ResolveEnumLabel(
+                            enumType,
+                            local,
+                            labelProvider);
+                        var option = new FloatMenuOption(optionLabel, () => onSelected?.Invoke(local));
+                        options.Add(option);
+                        optionDescriptions[option] = ResolveEnumDescription(
+                            local,
+                            tooltip,
+                            descriptionProvider);
+                        if (Convert.ToInt64(local) == currentNumericValue)
+                        {
+                            selectedOption = option;
+                        }
+                    }
+
+                    Find.WindowStack.Add(new DescribedFloatMenu(options, selectedOption, label, tooltip, optionDescriptions));
+                }
+            }
+            finally
             {
                 GUI.enabled = prevEnabled;
-                GUI.color = Color.white;
+                GUI.color = prevColor;
             }
 
             if (!string.IsNullOrEmpty(tooltip) && !DescribedFloatMenu.AnyOpen)
@@ -612,6 +615,10 @@ namespace Spine.UI.SettingsFramework
                 TooltipHandler.TipRegion(labelRect, tooltip);
             }
         }
+
+        private static object enumLabelLanguage;
+        private static readonly Dictionary<Type, Dictionary<string, string>> EnumLabels =
+            new Dictionary<Type, Dictionary<string, string>>();
 
         private static string ResolveEnumLabel(
             Type enumType,
@@ -631,8 +638,22 @@ namespace Spine.UI.SettingsFramework
                 return suppliedLabel;
             }
 
-            string key = "Spine_Enum_" + enumType.Name + "_" + identifier;
-            return key.CanTranslate() ? key.Translate().ToString() : SettingsOptionLabels.Readable(identifier);
+            object language = LanguageDatabase.activeLanguage;
+            if (!ReferenceEquals(language, enumLabelLanguage))
+            {
+                EnumLabels.Clear();
+                enumLabelLanguage = language;
+            }
+            if (!EnumLabels.TryGetValue(enumType, out Dictionary<string, string> labels))
+                EnumLabels.Add(enumType, labels = new Dictionary<string, string>(StringComparer.Ordinal));
+            if (!labels.TryGetValue(identifier, out string label))
+            {
+                string key = "Spine_Enum_" + enumType.Name + "_" + identifier;
+                label = key.CanTranslate() ? key.Translate().ToString() : SettingsOptionLabels.Readable(identifier);
+                if (object.Equals(value.GetType(), enumType) && Enum.IsDefined(enumType, value))
+                    labels.Add(identifier, label);
+            }
+            return label;
         }
 
         private static string ResolveEnumDescription(
@@ -663,20 +684,24 @@ namespace Spine.UI.SettingsFramework
             string tooltip = null,
             bool disabled = false)
         {
+            bool clicked;
             bool prevEnabled = GUI.enabled;
-            if (disabled)
+            Color prevColor = GUI.color;
+            try
             {
-                GUI.enabled = false;
-                GUI.color = Color.gray;
+                if (disabled)
+                {
+                    GUI.enabled = false;
+                    GUI.color = Color.gray;
+                }
+
+                rect.xMin = Mathf.Max(rect.xMin, rect.xMax - 300f);
+                clicked = Widgets.ButtonText(rect, label);
             }
-
-            rect.xMin = Mathf.Max(rect.xMin, rect.xMax - 300f);
-            bool clicked = Widgets.ButtonText(rect, label);
-
-            if (disabled)
+            finally
             {
                 GUI.enabled = prevEnabled;
-                GUI.color = Color.white;
+                GUI.color = prevColor;
             }
 
             if (!string.IsNullOrEmpty(tooltip))

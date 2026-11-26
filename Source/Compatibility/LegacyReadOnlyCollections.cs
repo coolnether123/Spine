@@ -55,7 +55,7 @@ namespace Spine
 {
     internal static class LegacyBcl
     {
-        internal static IDisposable Enter(object sync)
+        internal static LegacyMonitorScopeModern Enter(object sync)
         {
             return new LegacyMonitorScopeModern(sync);
         }
@@ -66,7 +66,7 @@ namespace Spine
         public static string TrimEndWhitespace(string value) => value == null ? null : value.TrimEnd();
     }
 
-    internal sealed class LegacyMonitorScopeModern : IDisposable
+    internal readonly struct LegacyMonitorScopeModern : IDisposable
     {
         private readonly object sync;
 
