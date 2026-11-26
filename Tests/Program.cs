@@ -29,6 +29,7 @@ namespace Spine.Tests
             Run("contextual scroll and highlight presentation", TestContextualPresentation);
             Run("compact settings presentation thresholds", TestSettingsPresentationPolicy);
             Run("settings navigation preserves exact identity and unavailable fallback", TestSettingsNavigation);
+            Run("transfer actions and contextual hints share a footer row", TestSettingsFooterRows);
             Run("tree document order is stable across section jumps", TestSettingsDocument);
             Run("every tree label is the title of its document heading", TestNavigationHeadings);
             Run("every heading can reach the viewport top at both UI scales", TestNavigationHeadingJumps);
@@ -44,6 +45,15 @@ namespace Spine.Tests
             Run("contextual tooltips never add hints", TestContextualTooltipComposition);
 
             return Finish();
+        }
+
+        private static void TestSettingsFooterRows()
+        {
+            Equal(0, SettingsPresentationPolicy.FooterRows(false, false), "no footer is reserved without content");
+            Equal(1, SettingsPresentationPolicy.FooterRows(true, false), "transfer actions use one row");
+            Equal(1, SettingsPresentationPolicy.FooterRows(false, true), "the contextual hint uses one row");
+            Equal(2, 1 + SettingsPresentationPolicy.FooterRows(true, true),
+                "transfer actions, hint and the native close button occupy two rows");
         }
 
         private static void TestSettingsDocument()

@@ -322,10 +322,11 @@ namespace Spine.UI.SettingsFramework
             }
 
             bool drawFooter = ImportExportActions?.HasAnyAction == true;
-            float footerSpace = drawFooter ? FooterHeight + 8f : 0f;
-            Rect listRect = new Rect(rect.x, listStartY, rect.width, rect.height - (listStartY - rect.y) - footerSpace);
-            float hintSpace = ContextualHintPolicy.ReservedHeight(ContextualHintLabel, listRect.height, RowHeight);
-            listRect.height -= hintSpace;
+            float availableHeight = rect.yMax - listStartY;
+            bool drawHint = ContextualHintPolicy.ReservedHeight(ContextualHintLabel, availableHeight, RowHeight) > 0f;
+            float footerSpace = SettingsPresentationPolicy.FooterRows(drawFooter, drawHint) *
+                (drawFooter ? FooterHeight + 8f : ContextualHintPolicy.Height + ContextualHintPolicy.Gap);
+            Rect listRect = new Rect(rect.x, listStartY, rect.width, availableHeight - footerSpace);
             try
             {
                 _hoveredColorPreviewObservedThisDraw = false;
@@ -341,13 +342,16 @@ namespace Spine.UI.SettingsFramework
                 _hoveredColorPreviewObservedThisDraw = false;
             }
 
-            if (hintSpace > 0f)
-                DrawContextualHint(new Rect(rect.x, rect.yMax - ContextualHintPolicy.Height, rect.width, ContextualHintPolicy.Height));
-
+            float hintInset = 0f;
             if (drawFooter)
             {
-                DrawImportExportFooter(new Rect(rect.x, rect.yMax - hintSpace - FooterHeight, rect.width, FooterHeight));
+                var footer = new Rect(rect.x, rect.yMax - FooterHeight, rect.width, FooterHeight);
+                hintInset = DrawImportExportFooter(footer);
             }
+
+            if (drawHint && rect.width > hintInset)
+                DrawContextualHint(new Rect(rect.x + hintInset, rect.yMax - ContextualHintPolicy.Height,
+                    rect.width - hintInset, ContextualHintPolicy.Height));
         }
 
         private void DrawContextualHint(Rect rect)
@@ -360,12 +364,13 @@ namespace Spine.UI.SettingsFramework
             {
                 var current = SpineUiPreferenceStore.Gesture;
                 bool interactive = ContextualHintPolicy.IsInteractive(ContextualHintLabel);
-                Text.Font = GameFont.Tiny;
+                Text.Font = GameFont.Small;
                 Text.Anchor = TextAnchor.MiddleLeft;
                 Text.WordWrap = false;
                 string hint = ContextualHintPolicy.Format(ContextualHintLabel, ContextualGestureLabels[(int)current]);
                 if (interactive) hint += " (change)";
                 rect.width = Mathf.Min(rect.width, Mathf.Ceil(Text.CalcSize(hint).x) + 2f);
+                hint = hint.Truncate(rect.width);
                 float shade = interactive && Mouse.IsOver(rect) ? 0.95f : 0.75f;
                 GUI.color = new Color(shade, shade, shade);
                 Widgets.Label(rect, hint);
@@ -1897,12 +1902,12 @@ namespace Spine.UI.SettingsFramework
             string reason = suppression?.ResolveReason(settingsObject);
             if (string.IsNullOrEmpty(reason)) return 0f;
             float width = Mathf.Max(1f, _measuredListWidth - (_hierarchy.GetDepth(definition) + 1) * IndentPerLevel);
-            float height = MeasureText(reason, width, GameFont.Tiny) + 4f;
+            float height = MeasureText(reason, width, GameFont.Small) + 4f;
             SettingDefinition suppressor = _hierarchy.GetById(suppression.SuppressorSettingId);
             if (suppressor != null)
-                height += MeasureText(suppression.LinkLabel ?? GetSettingLabel(suppressor), width, GameFont.Tiny) + 4f;
+                height += MeasureText(suppression.LinkLabel ?? GetSettingLabel(suppressor), width, GameFont.Small) + 4f;
             if (HasExternalSuppressionAction(suppression))
-                height += MeasureText(suppression.ExternalActionLabel ?? "Open", width, GameFont.Tiny) + 4f;
+                height += MeasureText(suppression.ExternalActionLabel ?? "Open", width, GameFont.Small) + 4f;
             return height;
         }
 
@@ -1985,13 +1990,13 @@ namespace Spine.UI.SettingsFramework
             TextAnchor oldAnchor = Text.Anchor;
             Color oldColor = GUI.color;
             bool oldWordWrap = Text.WordWrap;
-            Text.Font = GameFont.Tiny;
+            Text.Font = GameFont.Small;
             Text.WordWrap = true;
 
             try
             {
                 float reasonWidth = rect.width;
-                Rect reasonRect = new Rect(rect.x, rect.y, reasonWidth, MeasureText(reason, reasonWidth, GameFont.Tiny));
+                Rect reasonRect = new Rect(rect.x, rect.y, reasonWidth, MeasureText(reason, reasonWidth, GameFont.Small));
                 float nextY = reasonRect.yMax + 4f;
                 GUI.color = SuppressionNoticeColor;
                 Widgets.Label(reasonRect, reason);
@@ -2005,7 +2010,7 @@ namespace Spine.UI.SettingsFramework
                     float actionX = rect.x;
                     if (actionX + actionWidth <= rect.xMax)
                     {
-                        Rect actionRect = new Rect(actionX, nextY, actionWidth, MeasureText(actionLabel, actionWidth, GameFont.Tiny));
+                        Rect actionRect = new Rect(actionX, nextY, actionWidth, MeasureText(actionLabel, actionWidth, GameFont.Small));
                         nextY = actionRect.yMax + 4f;
                         bool hovered = Mouse.IsOver(actionRect);
                         GUI.color = hovered ? Color.white : SuppressionLinkColor;
@@ -2047,7 +2052,7 @@ namespace Spine.UI.SettingsFramework
                 string linkText = suppression.LinkLabel ??
                     GetLabel?.Invoke(suppressor) ?? suppressor.Label ?? suppressor.Id;
                 float linkWidth = rect.width;
-                Rect linkRect = new Rect(rect.x, nextY, linkWidth, MeasureText(linkText, linkWidth, GameFont.Tiny));
+                Rect linkRect = new Rect(rect.x, nextY, linkWidth, MeasureText(linkText, linkWidth, GameFont.Small));
                 bool linkHovered = Mouse.IsOver(linkRect);
                 GUI.color = linkHovered ? Color.white : SuppressionLinkColor;
                 Widgets.Label(linkRect, linkText);
@@ -2506,9 +2511,10 @@ namespace Spine.UI.SettingsFramework
             }
         }
 
-        private void DrawImportExportFooter(Rect rect)
+        private float DrawImportExportFooter(Rect rect)
         {
-            Widgets.DrawLineHorizontal(rect.x, rect.y, rect.width);
+            Widgets.DrawBoxSolid(new Rect(rect.x + 8f, rect.y, Mathf.Max(0f, rect.width - 16f),
+                1f / Prefs.UIScale), new Color(0.72f, 0.72f, 0.69f, 0.22f));
             Rect contentRect = rect.ContractedBy(2f);
             contentRect.y += 4f;
             contentRect.height -= 4f;
@@ -2530,7 +2536,7 @@ namespace Spine.UI.SettingsFramework
                     _transferMode = TransferMode.Import;
                 }
 
-                return;
+                return importRect.xMax - rect.x + 14f;
             }
 
             bool exporting = _transferMode == TransferMode.Export;
@@ -2559,6 +2565,7 @@ namespace Spine.UI.SettingsFramework
             {
                 _transferMode = TransferMode.None;
             }
+            return cancelRect.xMax - rect.x + 14f;
         }
 
         private bool EnableControllingAncestors(SettingDefinition setting, object settingsObject)
