@@ -70,15 +70,11 @@ namespace Spine.UI.Tooltips
             harmony = new HarmonyLib.Harmony(HarmonyId);
             harmony.Patch(
                 target,
-                prefix: new HarmonyMethod(
-                    typeof(StableTooltipSizing),
-                    nameof(BeforeMeasure)),
-                postfix: new HarmonyMethod(
-                    typeof(StableTooltipSizing),
-                    nameof(AfterMeasure)),
-                finalizer: new HarmonyMethod(
-                    typeof(StableTooltipSizing),
-                    nameof(AfterMeasureFailure)));
+                // Lead older Spine prefixes and restore after their finalizers.
+                prefix: new HarmonyMethod(typeof(StableTooltipSizing), nameof(BeforeMeasure))
+                    { priority = Priority.First },
+                finalizer: new HarmonyMethod(typeof(StableTooltipSizing), nameof(RestoreFont))
+                    { priority = Priority.Last });
             installed = true;
         }
 
@@ -118,23 +114,17 @@ namespace Spine.UI.Tooltips
             }
         }
 
-        private static void BeforeMeasure(out GameFont __state)
+        private static void BeforeMeasure(out GameFont? __state)
         {
-            __state = Text.Font;
+            // Later copies see the measurement font and leave restoration to the first copy.
+            GameFont font = Text.Font;
+            __state = font == GameFont.Small ? (GameFont?)null : font;
             Text.Font = GameFont.Small;
         }
 
-        private static void AfterMeasure(GameFont __state)
+        private static void RestoreFont(GameFont? __state)
         {
-            Text.Font = __state;
-        }
-
-        private static Exception AfterMeasureFailure(
-            Exception __exception,
-            GameFont __state)
-        {
-            Text.Font = __state;
-            return __exception;
+            if (__state.HasValue) Text.Font = __state.Value;
         }
 
         private sealed class Lease : IDisposable

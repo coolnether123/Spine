@@ -35,25 +35,12 @@ if ($source -notmatch
     $failures.Add(
         'The correction must target only ActiveTip.TipRect measurement.')
 }
-if ($source -notmatch
-    '(?s)BeforeMeasure\(out GameFont __state\).*?' +
-    '__state = Text\.Font;.*?Text\.Font = GameFont\.Small;')
+if ($source -notmatch '(?s)BeforeMeasure\(out GameFont\? __state\).*?Text\.Font = GameFont\.Small;' -or
+    $source -notmatch '(?s)RestoreFont\(GameFont\? __state\).*?Text\.Font = __state\.Value;' -or
+    $source -notmatch 'nameof\(RestoreFont\)' -or $source -notmatch 'priority = Priority.Last')
 {
     $failures.Add(
-        'Tooltip measurement must save the caller font and use Small.')
-}
-if ($source -notmatch
-    '(?s)AfterMeasure\(GameFont __state\).*?Text\.Font = __state;')
-{
-    $failures.Add(
-        'Normal tooltip measurement must restore the caller font.')
-}
-if ($source -notmatch
-    '(?s)AfterMeasureFailure\(.*?GameFont __state\).*?' +
-    'Text\.Font = __state;.*?return __exception;')
-{
-    $failures.Add(
-        'Exceptional tooltip measurement must restore the caller font.')
+        'The finalizer must restore the outer font after other copies on success or failure.')
 }
 if ($source -notmatch 'if \(installed\)' -or
     $source -notmatch 'private static bool installed')
