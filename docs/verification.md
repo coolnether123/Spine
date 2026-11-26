@@ -1,25 +1,13 @@
 # Spine 1.6 verification
 
-## Current state — legacy Fluent removal (2026-08-15)
+## SpineLib 1.2.0 companion
 
-The legacy `Spine.Transpilers` companion is no longer part of Spine. Its 20
-companion source files, standalone project, legacy bootstrap, emitted-IL
-fixture project, and tracked payload DLLs were removed after the production
-consumer audit found no active Spine assembly dependency. Better Work Tab's
-six migrated transpilers remain in its private
-`Source/Transpilers/BwtExactProfile` engine; Construction Performance
-Optimizer retains its separately copied local implementation.
+The standalone 1.6 package retains the exact published `Spine.Transpilers.dll`.
+The 1.7 package builds it from the published companion source for Waylith.
+The runtime advertises the existing FluentTranspilers capability bit when
+the companion is loaded. Better Work Tab keeps its private transpiler engine.
 
-Capability bit 10 remains reserved at its established wire value but is not
-advertised by the runtime descriptor. The dated checkpoints below retain their
-historical evidence, including references to the companion and fixture suite
-as they existed at those checkpoints; they are not current packaging or API
-requirements.
-
-> Historical/superseded record: every dated checkpoint below describes the
-> source tree and artifacts at that checkpoint. References to the retired
-> Fluent API, companion assembly, or fixture project are historical evidence,
-> not current Spine interfaces, package contents, or support requirements.
+The dated checkpoints below describe the source and outputs at each checkpoint.
 
 ## 1.0 development checkpoint — 2026-08-01
 

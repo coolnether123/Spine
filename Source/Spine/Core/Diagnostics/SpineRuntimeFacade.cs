@@ -24,12 +24,27 @@ namespace Spine.Api
         {
         }
 
-        public SpineApiDescriptor Descriptor => CurrentDescriptor;
+        public SpineApiDescriptor Descriptor
+        {
+            get
+            {
+                foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    if (assembly.GetName().Name == "Spine.Transpilers" &&
+                        assembly.GetType("Spine.Harmony.FluentTranspiler", false) != null)
+                    {
+                        return new SpineApiDescriptor(CurrentDescriptor.ApiId, CurrentDescriptor.Version,
+                            CurrentDescriptor.Capabilities | SpineCapability.FluentTranspilers);
+                    }
+                }
+                return CurrentDescriptor;
+            }
+        }
 
         public SpineCompatibilityResult Check(
             SpineRequirement requirement)
         {
-            SpineApiDescriptor descriptor = CurrentDescriptor;
+            SpineApiDescriptor descriptor = Descriptor;
             var missing = requirement.RequiredCapabilities &
                 ~descriptor.Capabilities;
             if (descriptor.Version < requirement.MinimumVersion)
