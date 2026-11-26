@@ -632,8 +632,7 @@ namespace Spine.UI.SettingsFramework
 
             string identifier = value.ToString();
             string suppliedLabel = labelProvider?.Invoke(value);
-            if (!LegacyBcl.IsNullOrWhiteSpace(suppliedLabel) &&
-                !string.Equals(suppliedLabel, identifier, StringComparison.Ordinal))
+            if (!LegacyBcl.IsNullOrWhiteSpace(suppliedLabel))
             {
                 return suppliedLabel;
             }

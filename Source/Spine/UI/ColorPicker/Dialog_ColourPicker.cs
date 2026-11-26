@@ -861,9 +861,9 @@ namespace Spine.UI.ColourPicker {
 
         public void HueAction(float pos)
         {
-            // only changing one value, property should work fine
-            H = 1 - (UnitsPerPixel * pos);
+            float hue = Mathf.Clamp(1f - UnitsPerPixel * pos, 0f, 1f);
             _huePosition = pos;
+            if (hue != _h) H = hue;
         }
 
         public void NotifyHexUpdated()
@@ -970,13 +970,15 @@ namespace Spine.UI.ColourPicker {
 
         public void PickerAction(Vector2 pos)
         {
-            // if we set S, V via properties these will be called twice.
-            _s = UnitsPerPixel * pos.x;
-            _v = 1 - (UnitsPerPixel * pos.y);
+            float saturation = UnitsPerPixel * pos.x;
+            float value = 1f - UnitsPerPixel * pos.y;
+            _position = pos;
+            if (saturation == _s && value == _v) return;
 
+            _s = saturation;
+            _v = value;
             CreateAlphaPickerBG();
             NotifyHSVUpdated();
-            _position = pos;
         }
 
         public override void PreOpen()
