@@ -4,6 +4,7 @@ using System.Reflection;
 using HarmonyLib;
 using RimWorld;
 using Spine.Api;
+using Spine.Harmony.Infrastructure;
 using Spine.UI.SettingsFramework;
 using UnityEngine;
 using Verse;
@@ -14,7 +15,7 @@ namespace Spine.UI.ContextualSettings
     {
         internal const string ApiId = "CoolNether123.Spine.ContextualSettings";
         // Embedded and standalone builds can patch the same Root in one process.
-        internal static readonly string HarmonyId = ApiId + "." + Guid.NewGuid().ToString("N");
+        internal static readonly string HarmonyId = SpinePatchOwner.For(ApiId);
         internal static readonly SemanticVersion ApiVersion =
             new SemanticVersion(1, 2, 0);
         private static readonly object Sync = new object();

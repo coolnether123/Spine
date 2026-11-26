@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using Spine.Api;
+using Spine.Harmony.Infrastructure;
 using Verse;
 
 namespace Spine.UI.Tooltips
@@ -13,7 +14,7 @@ namespace Spine.UI.Tooltips
     internal sealed class StableTooltipSizing : ITooltipSizingFacade
     {
         private static readonly string HarmonyId =
-            "CoolNether123.Spine.StableTooltipSizing." + Guid.NewGuid().ToString("N");
+            SpinePatchOwner.For("CoolNether123.Spine.StableTooltipSizing");
         private static readonly object Sync = new object();
         private static readonly Dictionary<string, int> ConsumerLeases =
             new Dictionary<string, int>(StringComparer.Ordinal);
