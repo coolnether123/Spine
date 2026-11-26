@@ -457,8 +457,14 @@ namespace Spine.UI.SettingsFramework
                     Mathf.Max(0f, rect.width - width - ToolbarGap), rect.height);
         }
 
-        private void DrawPrimaryNavigation(Rect rect, SettingsDocument document)
+        private void DrawPrimaryNavigation(Rect rect, SettingsDocument document, bool clearSearch = false)
         {
+            void Jump(SettingsFilterDefinition category, SettingsFilterDefinition child = null)
+            {
+                if (clearSearch) ClearSearch();
+                SelectCategory(category, child);
+            }
+
             float navigationWidth = SettingsPrimaryNavigation.SidebarWidth(rect.width);
             Rect navigationRect = SnapViewport(new Rect(rect.x, rect.y, navigationWidth, rect.height));
             if (_railLayout == null || !_railLayout.Matches(document, navigationRect, _expansionRevision))
@@ -473,12 +479,12 @@ namespace Spine.UI.SettingsFramework
                     foreach (var entry in entries.Where(entry => entry.Child == null))
                     {
                         options.Add(new FloatMenuOption(entry.Section.Label,
-                            () => SelectCategory(entry.Category)));
+                            () => Jump(entry.Category)));
                         foreach (var section in document.Sections.Where(section =>
                             ReferenceEquals(section.Category, entry.Category) && section.Child != null))
                         {
                             options.Add(new FloatMenuOption("    " + section.Label,
-                                () => SelectCategory(section.Category, section.Child)));
+                                () => Jump(section.Category, section.Child)));
                         }
                     }
                     Find.WindowStack.Add(new FloatMenu(options));
@@ -529,7 +535,7 @@ namespace Spine.UI.SettingsFramework
                         entry.Label);
                     GUI.color = previous;
                     Rect labelHit = entry.HasChildren ? new Rect(row.x + 24f, row.y, row.width - 24f, row.height) : row;
-                    if (Widgets.ButtonInvisible(labelHit)) SelectCategory(entry.Category, entry.Child);
+                    if (Widgets.ButtonInvisible(labelHit)) Jump(entry.Category, entry.Child);
                     string tooltip = (entry.Child ?? entry.Category)?.Tooltip;
                     if (pointerInRail && !string.IsNullOrEmpty(tooltip)) TooltipHandler.TipRegion(labelHit, tooltip);
                 }
@@ -888,12 +894,20 @@ namespace Spine.UI.SettingsFramework
             SettingsPinLayout.Partition(visibleSettings, _pinnedTop, _pinnedBottom, _scrollingSettings);
             bool pixelScroll = _showNavigation && _scrollingSettings.Count > 0;
             Rect fullRect = rect;
-            if (pixelScroll && visibleSettings.Count > 0) rect = SnapViewport(NavigationContentRect(rect));
+            bool emptySearch = _showNavigation && isSearching && visibleSettings.Count == 0;
+            if (pixelScroll || emptySearch) rect = SnapViewport(NavigationContentRect(rect));
             _measuredListWidth = ScrollContentWidth(rect.width, pixelScroll);
             if (visibleSettings.Count == 0)
             {
                 _currentSection = null;
-                _documentCache.Invalidate();
+                if (emptySearch)
+                {
+                    var unfiltered = BuildVisibleSettings(settingsObject, viewMode, useSearch: false);
+                    SettingsPinLayout.Partition(unfiltered, _pinnedTop, _pinnedBottom, _scrollingSettings);
+                    DrawPrimaryNavigation(fullRect, GetNavigationDocument(categories, settingsObject, viewMode,
+                        query: string.Empty, scope: _toolbarFilter, searching: false), clearSearch: true);
+                }
+                else _documentCache.Invalidate();
                 DrawEmptyState(rect, settingsObject, ref viewMode);
                 return;
             }
@@ -909,18 +923,7 @@ namespace Spine.UI.SettingsFramework
             SettingsDocument document = null;
             if (pixelScroll)
             {
-                float scale = Prefs.UIScale;
-                if (!_documentCache.Matches(_scrollingSettings, settingsObject, Filters, _toolbarFilter,
-                    _searchQuery, viewMode, _measuredListWidth, scale))
-                {
-                    document = new SettingsDocument(_scrollingSettings, categories, Filters,
-                        (setting, filter) => FilterMatchDistance(setting, settingsObject, filter),
-                        AllSettingsFilterLabel, isSearching);
-                    _documentCache.Store(document, _scrollingSettings, settingsObject, Filters, _toolbarFilter,
-                        _searchQuery, viewMode, _measuredListWidth, scale);
-                }
-                else document = _documentCache.Document;
-
+                document = GetNavigationDocument(categories, settingsObject, viewMode, _searchQuery, _toolbarFilter, isSearching);
                 DrawPrimaryNavigation(fullRect, document);
                 listRect = SnapViewport(listRect);
             }
@@ -1007,8 +1010,9 @@ namespace Spine.UI.SettingsFramework
                         ? document.Anchor(_jumpCategory, _jumpChild)
                         : geometry.IndexAt(_scrollPosition.y + listRect.height * 0.2f);
                     SettingsDocument.Section section = document.SectionAt(rowIndex);
-                    if (!ReferenceEquals(section.Category, _currentSection?.Category) ||
-                        !ReferenceEquals(section.Child, _currentSection?.Child) || _currentSection == null)
+                    if (section != null && (_currentSection == null ||
+                        !ReferenceEquals(section.Category, _currentSection.Category) ||
+                        !ReferenceEquals(section.Child, _currentSection.Child)))
                     {
                         ExpandCategory(section.Category);
                         _revealCurrentSection = true;
@@ -1089,6 +1093,22 @@ namespace Spine.UI.SettingsFramework
                 if (pixelScroll) EndPixelScroll();
                 else Widgets.EndScrollView();
             }
+        }
+
+        private SettingsDocument GetNavigationDocument(List<SettingsFilterDefinition> categories,
+            object settingsObject, SettingsViewMode viewMode, string query, SettingsFilterDefinition scope, bool searching)
+        {
+            float scale = Prefs.UIScale;
+            if (!_documentCache.Matches(_scrollingSettings, settingsObject, Filters, scope,
+                query, viewMode, _measuredListWidth, scale))
+            {
+                var document = new SettingsDocument(_scrollingSettings, categories, Filters,
+                    (setting, filter) => FilterMatchDistance(setting, settingsObject, filter),
+                    AllSettingsFilterLabel, searching);
+                _documentCache.Store(document, _scrollingSettings, settingsObject, Filters, scope,
+                    query, viewMode, _measuredListWidth, scale);
+            }
+            return _documentCache.Document;
         }
 
         private sealed class MeasuredRows
