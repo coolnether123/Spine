@@ -2162,7 +2162,7 @@ namespace Spine.UI.SettingsFramework
 
                     tooltip += parentParts.Count == 1
                         ? $"Parent: {parentParts[0]}"
-                        : $"Parent chain: {string.Join(" Ã¢â‚¬Âº ", parentParts.ToArray())}";
+                        : $"Parent chain: {string.Join(" \u203A ", parentParts.ToArray())}";
                 }
             }
 

@@ -1,0 +1,43 @@
+<Project>
+  <UsingTask TaskName="CheckSpineSourceEncoding" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var mojibake = new Regex(@"\uFFFD|[\u00C2\u00C3][\u0080-\u00BF\u0152-\u017E\u2000-\u2122]|\u00E2[\u0080-\u00BF\u2013-\u203A\u20AC]|\u00F0[\u0080-\u009F\u0178]|\u00EF\u00BB\u00BF");
+        var utf8 = new UTF8Encoding(false, true);
+        foreach (var file in Files)
+        {
+            try
+            {
+                int line = 0;
+                foreach (string text in File.ReadLines(file.ItemSpec, utf8))
+                {
+                    line++;
+                    if (mojibake.IsMatch(text))
+                        Log.LogError(null, "SPINE001", null, file.ItemSpec, line, 0, 0, 0,
+                            "Possible mojibake. Restore the original text and save as UTF-8.");
+                }
+            }
+            catch (DecoderFallbackException)
+            {
+                Log.LogError(null, "SPINE001", null, file.ItemSpec, 0, 0, 0, 0,
+                    "Invalid UTF-8 in source or XML.");
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="CheckSpineSourceText" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <SpineSourceText Include="$(MSBuildThisFileDirectory)../**/*.cs;$(MSBuildThisFileDirectory)../**/*.xml"
+                       Exclude="$(MSBuildThisFileDirectory)../**/bin/**;$(MSBuildThisFileDirectory)../**/obj/**;$(MSBuildThisFileDirectory)../.git/**" />
+    </ItemGroup>
+    <CheckSpineSourceEncoding Files="@(SpineSourceText)" />
+  </Target>
+</Project>

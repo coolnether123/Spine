@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="CheckSourceEncoding.targets" />
   <PropertyGroup>
     <RwtIsRimWorldMod>true</RwtIsRimWorldMod>
     <RwtUseWaylith Condition="'$(Configuration)' == '1.7'">true</RwtUseWaylith>
