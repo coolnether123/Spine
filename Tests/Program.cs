@@ -186,7 +186,9 @@ namespace Spine.Tests
         private static void TestSidebarReveal()
         {
             Equal(0f, SettingsPrimaryNavigation.SidebarWidth(580f), "narrow windows use the section picker");
-            Require(SettingsPrimaryNavigation.SidebarWidth(880f) > 0f, "wide windows use the sidebar");
+            Equal(248f, SettingsPrimaryNavigation.SidebarWidth(880f), "room for tree labels in wide settings");
+            foreach (float scale in new[] { 1f, 0.8f })
+                Equal(1f, SettingsPrimaryNavigation.RailDividerWidth(scale) * scale, "rail divider is one physical pixel");
             Equal(30f, SettingsPrimaryNavigation.RevealScroll(0f, 100f, 30f, 100f, 300f), "reveal just enough to include the row");
             Equal(30f, SettingsPrimaryNavigation.RevealScroll(30f, 50f, 30f, 100f, 300f), "visible row stays in place");
             Equal(10f, SettingsPrimaryNavigation.RevealScroll(80f, 10f, 30f, 100f, 300f), "reveal also follows upward transitions");

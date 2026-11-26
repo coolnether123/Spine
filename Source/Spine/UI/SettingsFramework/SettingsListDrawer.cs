@@ -447,9 +447,14 @@ namespace Spine.UI.SettingsFramework
             }
 
             Rect navigationRect = SnapViewport(new Rect(rect.x, rect.y, navigationWidth, rect.height));
-            float width = ScrollContentWidth(navigationRect.width, true);
-            var geometry = new SettingsScrollGeometry(entries.Select(entry => Mathf.Max(RowHeight,
-                MeasureText(entry.Section.Label, width - entry.Inset - 6f, GameFont.Small) + 12f)), Prefs.UIScale);
+            float width = navigationRect.width - 4f;
+            SettingsScrollGeometry geometry = MeasureRail(entries, width);
+            bool railOverflows = geometry.Height > navigationRect.height;
+            if (railOverflows)
+            {
+                width = ScrollContentWidth(navigationRect.width, true);
+                geometry = MeasureRail(entries, width);
+            }
             int activeIndex = entries.FindIndex(entry => _currentSection != null &&
                 ReferenceEquals(entry.Category, _currentSection.Category) && ReferenceEquals(entry.Child, _currentSection.Child));
             if (activeIndex < 0 && _currentSection != null)
@@ -462,20 +467,30 @@ namespace Spine.UI.SettingsFramework
                 _revealCurrentSection = false;
             }
 
-            BeginPixelScroll(navigationRect, ref _categoryScrollPosition, geometry.Height);
+            BeginPixelScroll(navigationRect, ref _categoryScrollPosition, geometry.Height, railOverflows);
             try
             {
                 for (int i = 0; i < entries.Count; i++)
                 {
                     NavigationRow entry = entries[i];
                     Rect row = new Rect(0f, geometry.Edges[i], width, geometry.RowHeight(i));
-                    if (i == activeIndex) Widgets.DrawHighlight(row);
+                    bool active = i == activeIndex;
+                    if (active)
+                    {
+                        Widgets.DrawHighlight(row);
+                        float markerWidth = 3f * SettingsPrimaryNavigation.RailDividerWidth(Prefs.UIScale);
+                        Widgets.DrawBoxSolid(new Rect(row.x, row.y + 2f, markerWidth, row.height - 4f),
+                            new Color(0.77f, 0.63f, 0.39f));
+                    }
                     else if (Mouse.IsOver(row)) Widgets.DrawLightHighlight(row);
                     if (entry.HasChildren)
                         DrawNavigationDisclosure(entry.Category, row);
 
-                    Widgets.Label(new Rect(row.x + entry.Inset, row.y + 6f, row.width - entry.Inset - 6f, row.height - 12f),
-                        entry.Section.Label);
+                    Color previous = GUI.color;
+                    GUI.color = active ? Color.white : new Color(0.77f, 0.77f, 0.74f);
+                    Widgets.Label(new Rect(row.x + entry.Inset, row.y + 4f, row.width - entry.Inset - 6f, row.height - 8f),
+                        entry.Label);
+                    GUI.color = previous;
                     Rect labelHit = entry.HasChildren ? new Rect(row.x + 24f, row.y, row.width - 24f, row.height) : row;
                     if (Widgets.ButtonInvisible(labelHit)) SelectCategory(entry.Category, entry.Child);
                     string tooltip = (entry.Child ?? entry.Category)?.Tooltip;
@@ -487,11 +502,16 @@ namespace Spine.UI.SettingsFramework
                 EndPixelScroll();
             }
 
-            Widgets.DrawBoxSolid(new Rect(navigationRect.xMax, navigationRect.y, 1f, navigationRect.height),
-                new Color(0.7f, 0.7f, 0.7f, 0.18f));
+            float dividerWidth = SettingsPrimaryNavigation.RailDividerWidth(Prefs.UIScale);
+            Widgets.DrawBoxSolid(new Rect(navigationRect.xMax, navigationRect.y, dividerWidth, navigationRect.height),
+                new Color(0.7f, 0.7f, 0.7f, 0.24f));
             return new Rect(rect.x + navigationWidth + ToolbarGap, rect.y,
                 rect.width - navigationWidth - ToolbarGap, rect.height);
         }
+
+        private static SettingsScrollGeometry MeasureRail(List<NavigationRow> entries, float width) =>
+            new SettingsScrollGeometry(entries.Select(entry => Mathf.Max(26f,
+                MeasureText(entry.Label, width - entry.Inset - 6f, GameFont.Small) + 8f)), Prefs.UIScale);
 
         private void DrawNavigationDisclosure(SettingsFilterDefinition category, Rect row)
         {
@@ -527,6 +547,7 @@ namespace Spine.UI.SettingsFramework
             internal SettingsFilterDefinition Category => Section.Category;
             internal SettingsFilterDefinition Child => Section.Child;
             internal float Inset => Child == null ? 24f : 40f;
+            internal string Label => (Child ?? Category)?.NavigationLabel ?? Section.Label;
 
             internal NavigationRow(SettingsDocument.Section section, bool hasChildren)
             {
@@ -981,7 +1002,7 @@ namespace Spine.UI.SettingsFramework
             return Mathf.Max(1f, viewportWidth - scrollbarWidth - SettingsScrollGeometry.Snap(ScrollbarGutter, scale));
         }
 
-        private static void BeginPixelScroll(Rect viewport, ref Vector2 position, float contentHeight)
+        private static void BeginPixelScroll(Rect viewport, ref Vector2 position, float contentHeight, bool reserveScrollbar = true)
         {
             float scale = Prefs.UIScale;
             float width = SettingsScrollGeometry.Snap(ScrollbarWidth, scale);
@@ -1002,7 +1023,7 @@ namespace Spine.UI.SettingsFramework
             }
 
             // Keep the stationary viewport clip and the translated content origin on the pixel grid.
-            viewport.width = ScrollContentWidth(viewport.width, true);
+            if (reserveScrollbar) viewport.width = ScrollContentWidth(viewport.width, true);
             GUI.BeginGroup(viewport);
             GUI.BeginGroup(new Rect(0f, -position.y, viewport.width, contentHeight));
         }

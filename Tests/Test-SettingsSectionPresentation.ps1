@@ -26,7 +26,7 @@ Require-Source $widgets '(?s)labelRect.width, lightStyle \? 1f : 2f\).*?lightSty
 Require-Source $drawer '(?s)GameFont labelFont = _useLightSectionStyle && StartsSectionPanel\(def\) && style != SettingsHeadingStyle.Inline\s*\? GameFont.Medium\s*: GameFont.Small;' 'Tree headings use the measured medium font and inline groups use small.'
 Require-Source $widgets '(?s)private static void DrawSettingLabel\(.*?if \(!disabled\)\s*\{\s*GUI.color = SettingLabelColor;\s*\}\s*Widgets.Label\(rect, label\);' 'Ordinary child labels must retain their neutral color and unformatted text.'
 Require-Source $widgets '(?s)DrawSectionHeader\(rect, labelRect, label, headerColor, lightStyle, treeHeading\);\s*Widgets.Checkbox\(.*?if \(!disabled && Widgets.ButtonInvisible\(labelRect\)\)' 'Header checkboxes and label clicks must remain functional.'
-Require-Source $drawer '(?s)if \(i == activeIndex\) Widgets.DrawHighlight\(row\);\s*else if \(Mouse.IsOver\(row\)\) Widgets.DrawLightHighlight\(row\);' 'Highlight the active section and keep the hover fill.'
+Require-Source $drawer '(?s)if \(active\).*?Widgets.DrawHighlight\(row\);.*?else if \(Mouse.IsOver\(row\)\) Widgets.DrawLightHighlight\(row\);' 'Highlight the active section and keep the hover fill.'
 Require-Source $drawer 'private SettingsFilterDefinition _activeFilter;' 'Existing search adapters must retain their active-filter field boundary.'
 Require-Source $drawer '(?s)void SelectCategory\(.*?\{\s*_jumpCategory = category;\s*_jumpChild = child;\s*_sectionJumpPending = true;' 'Selection queues a jump to a document anchor.'
 Require-Source $drawer '(?s)if \(navigationWidth == 0f\).*?Widgets.ButtonText\(' 'Constrained widths must retain the section picker.'
@@ -53,12 +53,12 @@ Require-Source $drawer 'string label = _toolbarFilter != null \? _toolbarFilter.
 Require-Source $drawer 'Rect simpleRect = new Rect\(rect.x, rect.y, segmentWidth, rect.height\);' 'The view toggle must use the full toolbar height.'
 if ($drawer -match 'rect.LeftHalf\(\).ContractedBy\(2f\)') { throw 'The view toggle must not shrink below the toolbar baseline.' }
 
-Require-Source $drawer 'entry\.Section\.Label' 'The tree uses the document heading label.'
+Require-Source $drawer '\.NavigationLabel \?\? Section\.Label' 'The tree uses the document heading label.'
 Require-Source $drawer 'heading\?\.HeadingLabel \?\? GetSettingLabel\(def\)' 'The right pane renders document headings and the search breadcrumb.'
 Require-Source $drawer '(?s)geometry\.ContentHeight\(listRect.height,.*?geometry\.HeadingTop\(anchor,' 'The jump and bottom padding must use the rendered heading position.'
 Require-Source $widgets '(?s)currentLabel = ResolveEnumLabel\(.*?optionLabel = ResolveEnumLabel\(.*?SettingsOptionLabels\.Readable' 'The selected value and each menu option use the localized display path.'
 
-Require-Source $drawer 'float width = ScrollContentWidth\(navigationRect.width, true\);' 'Reserve the scrollbar gutter in the tree row and its selection highlight.'
+Require-Source $drawer 'if \(railOverflows\)\s*\{\s*width = ScrollContentWidth\(navigationRect.width, true\);' 'Reserve the scrollbar gutter in the tree row and its selection highlight.'
 Require-Source $drawer '_measuredListWidth = ScrollContentWidth\(rect.width, pixelScroll\);' 'Reserve the scrollbar gutter before measuring either settings layout.'
 Require-Source $drawer '(?s)Rect viewRect = new Rect\(0f, 0f, _measuredListWidth, viewHeight\);.*?Widgets.BeginScrollView\(listRect, ref _scrollPosition, viewRect\);.*?Rect rowRect = new Rect\(0f, top, viewRect.width, height\);' 'Flat and tree settings rows must draw at the same width used for measurement.'
 Require-Source $drawer 'viewport.width = ScrollContentWidth\(viewport.width, true\);' 'Keep the tree and content clip clear of the scrollbar gutter.'

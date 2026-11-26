@@ -23,6 +23,7 @@ namespace Spine.UI.SettingsFramework
         /// An empty string identifies All settings. Null leaves the filter toolbar-only.
         /// </summary>
         public string[] NavigationParentIds;
+        public string NavigationLabel;
 
         public bool Matches(SettingDefinition definition, object settingsObject)
         {
@@ -255,9 +256,11 @@ namespace Spine.UI.SettingsFramework
             });
         }
 
+        internal static float RailDividerWidth(float scale) => 1f / scale;
+
         internal static float SidebarWidth(float availableWidth)
         {
-            float width = Math.Max(150f, Math.Min(240f, availableWidth * 0.25f));
+            float width = Math.Max(178f, Math.Min(268f, availableWidth * 0.25f + 28f));
             return availableWidth - width - 8f >= 440f ? width : 0f;
         }
     }
