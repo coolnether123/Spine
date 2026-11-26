@@ -32,8 +32,30 @@ namespace Spine.UI.ContextualSettings
             return (Func<Rect>)Delegate.CreateDelegate(typeof(Func<Rect>), null, getter, false);
         }
 
-        // Waylith does not expose GUIClip.visibleRect. Track Spine's own
-        // scroll view clip in screen space, including nested draw calls.
+#if NET10_0_OR_GREATER
+        private static Rect ClipWaylithGroups(Rect screenRect)
+        {
+            var backend = UnityStubs.Gui.GuiBackend.Current;
+            if (backend == null || backend.GroupCount == 0) return screenRect;
+
+            backend.GetGroup(backend.GroupCount - 1, out _, out Vector2 currentOffset);
+            Vector2 parentOffset = Vector2.zero;
+            for (int i = 0; i < backend.GroupCount; i++)
+            {
+                // Waylith stores each viewport in its parent's GUI space and the
+                // cumulative offset after entering the group. GUIToScreenPoint
+                // uses the current offset; undo the difference for each parent.
+                backend.GetGroup(i, out Rect viewport, out Vector2 nextOffset);
+                Rect clip = ScreenRect(viewport);
+                clip.position += parentOffset - currentOffset;
+                screenRect = Intersect(screenRect, clip);
+                parentOffset = nextOffset;
+            }
+            return screenRect;
+        }
+#endif
+
+        // Keep the settings list's explicit viewport clip as well as the engine's clip.
         [ThreadStatic]
         internal static Rect? SettingsClip;
 
@@ -145,6 +167,9 @@ namespace Spine.UI.ContextualSettings
             if (visibleRect.width <= 0f || visibleRect.height <= 0f) return false;
 
             Rect screenRect = ScreenRect(visibleRect);
+#if NET10_0_OR_GREATER
+            screenRect = ClipWaylithGroups(screenRect);
+#endif
             if (SettingsClip.HasValue)
                 screenRect = Intersect(screenRect, SettingsClip.Value);
             if (screenRect.width <= 0f || screenRect.height <= 0f) return false;
