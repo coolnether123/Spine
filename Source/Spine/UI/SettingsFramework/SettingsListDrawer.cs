@@ -5,7 +5,9 @@ using System.IO;
 using System.Xml;
 using System.Globalization;
 using System.Reflection;
+using HarmonyLib;
 using RimWorld;
+using Spine.Harmony.Infrastructure;
 using Spine.UI.ContextualSettings;
 using UnityEngine;
 using Verse;
@@ -84,6 +86,9 @@ namespace Spine.UI.SettingsFramework
         private TransferMode _transferMode;
         private readonly HashSet<string> _forceVisibleDisabledAncestorIds =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<SettingsListDrawer, Dialog_ModSettings> HoveredPreviewWindows =
+            new Dictionary<SettingsListDrawer, Dialog_ModSettings>();
+        private static bool _previewCloseHookInstalled;
         private SettingDefinition _hoveredColorPreviewDefinition;
         private object _hoveredColorPreviewSettingsObject;
         private Color _hoveredColorPreviewOriginal;
@@ -2050,26 +2055,52 @@ namespace Spine.UI.SettingsFramework
                 _hoveredColorPreviewSettingsObject = settingsObject;
                 _hoveredColorPreviewOriginal = color;
                 _hoveredColorPreviewActive = true;
+                TrackHoveredPreviewWindow();
                 ColorPreviewTransactionSink.Begin(definition, settingsObject, color);
             }
 
             ColorPreviewTransactionSink.Preview(definition, settingsObject, color);
         }
 
+        private void TrackHoveredPreviewWindow()
+        {
+            var window = Find.WindowStack?.WindowOfType<Dialog_ModSettings>();
+            if (window == null) return;
+            if (!_previewCloseHookInstalled)
+            {
+                MethodInfo close = AccessTools.Method(typeof(Dialog_ModSettings), nameof(Window.PreClose));
+                if (LegacyBcl.IsNull(close)) return;
+                var harmony = new HarmonyLib.Harmony(SpinePatchOwner.For("CoolNether123.Spine.SettingsPreview"));
+                harmony.Patch(close, prefix: new HarmonyMethod(typeof(SettingsListDrawer), nameof(BeforeSettingsClose)));
+                _previewCloseHookInstalled = true;
+            }
+            HoveredPreviewWindows[this] = window;
+        }
+
+        private static void BeforeSettingsClose(Window __instance)
+        {
+            foreach (var preview in HoveredPreviewWindows.ToArray())
+            {
+                if (!ReferenceEquals(preview.Value, __instance)) continue;
+                try { preview.Key.EndHoveredColorPreview(); }
+                catch (Exception error)
+                {
+                    MMLog.WarnOnce("SettingsPreview.Close", "Could not restore the color preview: " + error.Message);
+                }
+            }
+        }
+
         private void EndHoveredColorPreview()
         {
-            if (!_hoveredColorPreviewActive)
-            {
-                return;
-            }
+            if (!_hoveredColorPreviewActive) return;
 
-            ColorPreviewTransactionSink?.Restore(
-                _hoveredColorPreviewDefinition,
-                _hoveredColorPreviewSettingsObject,
-                _hoveredColorPreviewOriginal);
+            var definition = _hoveredColorPreviewDefinition;
+            var settingsObject = _hoveredColorPreviewSettingsObject;
             _hoveredColorPreviewDefinition = null;
             _hoveredColorPreviewSettingsObject = null;
             _hoveredColorPreviewActive = false;
+            HoveredPreviewWindows.Remove(this);
+            ColorPreviewTransactionSink?.Restore(definition, settingsObject, _hoveredColorPreviewOriginal);
         }
 
         private static string AppendTooltip(string tooltip, string addition)
