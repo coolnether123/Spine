@@ -573,13 +573,10 @@ namespace Spine.UI.SettingsFramework
 
             float toggleWidth = showViewModes ? 200f : 0f;
             float filterWidth = hasFilters ? 150f : 0f;
-            int visibleControlCount =
-                (showSearch ? 1 : 0) +
-                (hasFilters ? 1 : 0) +
-                (showViewModes ? 1 : 0);
-            float gaps = Mathf.Max(0, visibleControlCount - 1) * ToolbarGap;
+            const float filterToModeGap = 13f;
+            float gaps = (hasFilters ? ToolbarGap + filterToModeGap : showViewModes ? ToolbarGap : 0f);
             float searchWidth = showSearch
-                ? Mathf.Max(120f, rect.width - toggleWidth - filterWidth - gaps)
+                ? Mathf.Max(0f, rect.width - toggleWidth - filterWidth - gaps)
                 : 0f;
             Rect searchRect = new Rect(rect.x, rect.y, searchWidth, rect.height);
             float filterX = showSearch
@@ -762,32 +759,29 @@ namespace Spine.UI.SettingsFramework
         private void DrawViewToggle(Rect rect, ref SettingsViewMode viewMode)
         {
             // Full toolbar height keeps the toggle's edges on the search and filter baseline.
-            const float segmentGap = 4f;
+            const float segmentGap = 1f;
             float segmentWidth = Mathf.Max(0f, (rect.width - segmentGap) / 2f);
             Rect simpleRect = new Rect(rect.x, rect.y, segmentWidth, rect.height);
             Rect advancedRect = new Rect(rect.xMax - segmentWidth, rect.y, segmentWidth, rect.height);
 
-            bool isSimple = viewMode == SettingsViewMode.Simple;
-            Color oldColor = GUI.color;
-
-            // The unselected mode stays readable so it does not look disabled.
-            GUI.color = isSimple ? Color.white : new Color(0.78f, 0.78f, 0.78f);
-            if (Widgets.ButtonText(simpleRect, SimpleLabel))
-            {
+            if (DrawViewSegment(simpleRect, SimpleLabel, viewMode == SettingsViewMode.Simple))
                 viewMode = SettingsViewMode.Simple;
-            }
 
-            GUI.color = !isSimple ? Color.white : new Color(0.78f, 0.78f, 0.78f);
-            if (Widgets.ButtonText(advancedRect, AdvancedLabel))
-            {
+            if (DrawViewSegment(advancedRect, AdvancedLabel, viewMode != SettingsViewMode.Simple))
                 viewMode = SettingsViewMode.Advanced;
-            }
-
-            GUI.color = oldColor;
-            Rect selected = viewMode == SettingsViewMode.Simple ? simpleRect : advancedRect;
-            Widgets.DrawHighlightSelected(selected);
-            Widgets.DrawBoxSolid(new Rect(selected.x, selected.yMax - 3f, selected.width, 3f), Color.white);
             TooltipHandler.TipRegion(advancedRect, "Show advanced settings and the section tree.");
+        }
+
+        private static bool DrawViewSegment(Rect rect, string label, bool selected)
+        {
+            if (!selected) return Widgets.ButtonText(rect, label);
+
+            Color previous = GUI.color;
+            GUI.color = new Color(1f, 0.92f, 0.74f);
+            bool clicked = Widgets.ButtonText(rect, label);
+            GUI.color = previous;
+            Widgets.DrawHighlightSelected(rect.ContractedBy(1f));
+            return clicked;
         }
 
         private const float PinnedBandGap = 6f;
