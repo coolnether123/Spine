@@ -784,6 +784,10 @@ namespace Spine.UI.SettingsFramework
             int max,
             string tooltip = null,
             bool disabled = false)
+            => DrawNumericInt(rect, label, ref value, min, max, tooltip, disabled, null);
+
+        internal static bool DrawNumericInt(
+            Rect rect, string label, ref int value, int min, int max, string tooltip, bool disabled, string controlName)
         {
             int original = value;
             Rect labelRect;
@@ -818,6 +822,7 @@ namespace Spine.UI.SettingsFramework
             }
 
             string buffer = value.ToString();
+            if (controlName != null) GUI.SetNextControlName(controlName);
             Widgets.TextFieldNumeric(textRect, ref value, ref buffer, min, max);
 
             if (disabled)

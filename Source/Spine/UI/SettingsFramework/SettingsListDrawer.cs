@@ -41,6 +41,8 @@ namespace Spine.UI.SettingsFramework
 
         private readonly SettingsHierarchy _hierarchy;
         private Vector2 _scrollPosition;
+        private float _lastListScrollY;
+        private readonly string _numericControlPrefix = "Spine.Numeric." + Guid.NewGuid().ToString("N") + ".";
         private string _searchQuery = string.Empty;
         private readonly SettingsSearchWidget _searchWidget = new SettingsSearchWidget();
         private readonly HashSet<string> _expandedSections = new HashSet<string>(StringComparer.Ordinal) { "" };
@@ -515,8 +517,8 @@ namespace Spine.UI.SettingsFramework
                 {
                     NavigationRow entry = entries[i];
                     Rect row = new Rect(0f, geometry.Edges[i], width, geometry.RowHeight(i));
-                    if (row.yMax <= _categoryScrollPosition.y ||
-                        row.yMin >= _categoryScrollPosition.y + navigationRect.height) continue;
+                    if (!OverlapsViewport(row.yMin, row.yMax, _categoryScrollPosition.y, navigationRect.height))
+                        continue;
                     bool active = i == activeIndex;
                     if (active)
                     {
@@ -988,6 +990,8 @@ namespace Spine.UI.SettingsFramework
             else
                 Widgets.BeginScrollView(listRect, ref _scrollPosition, viewRect);
 
+            ReleaseNumericFocusAfterScroll();
+
             int flashRow = -1;
             float flash = _headingFlashUntil - Time.realtimeSinceStartup;
             if (pixelScroll && flash > 0f)
@@ -1057,7 +1061,7 @@ namespace Spine.UI.SettingsFramework
                     float top = pixelScroll ? geometry.Edges[i] : curY;
                     float height = pixelScroll ? geometry.RowHeight(i) : heights[i];
                     curY += height;
-                    if (top + height <= _scrollPosition.y || top >= _scrollPosition.y + listRect.height) continue;
+                    if (!OverlapsViewport(top, top + height, _scrollPosition.y, listRect.height)) continue;
 
                     bool disabledByAncestor = _hierarchy.IsDisabledByAncestor(def, settingsObject);
                     SettingSuppression suppression = def.GetActiveSuppression(settingsObject);
@@ -1093,6 +1097,17 @@ namespace Spine.UI.SettingsFramework
                 if (pixelScroll) EndPixelScroll();
                 else Widgets.EndScrollView();
             }
+        }
+
+        private static bool OverlapsViewport(float start, float end, float scroll, float height) =>
+            height > 0f && end > scroll && start < scroll + height;
+
+        private void ReleaseNumericFocusAfterScroll()
+        {
+            if (_lastListScrollY == _scrollPosition.y) return;
+            _lastListScrollY = _scrollPosition.y;
+            if (GUI.GetNameOfFocusedControl()?.StartsWith(_numericControlPrefix, StringComparison.Ordinal) == true)
+                GUIUtility.keyboardControl = 0;
         }
 
         private SettingsDocument GetNavigationDocument(List<SettingsFilterDefinition> categories,
@@ -1610,7 +1625,8 @@ namespace Spine.UI.SettingsFramework
                                 max = temporary;
                             }
 
-                            if (SettingWidgets.DrawNumericInt(contentRect, label, ref intValue, min, max, tooltip, disabled))
+                            if (SettingWidgets.DrawNumericInt(contentRect, label, ref intValue, min, max, tooltip,
+                                disabled, _numericControlPrefix + def.Id))
                             {
                                 field.SetValue(settingsObject, intValue);
                                 HandleSettingChanged(def, settingsObject, onSettingsChanged);
