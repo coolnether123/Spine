@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$AssemblyPath,
     [Parameter(Mandatory)][string]$ManagedDir,
     [Parameter(Mandatory)][string]$HarmonyPath,
+    [Parameter(Mandatory)][string]$CecilPath,
     [Parameter(Mandatory)][string]$OutputRoot
 )
 $ErrorActionPreference = 'Stop'
@@ -24,13 +25,30 @@ try {
     $null = $context.LoadFromAssemblyPath($harmonyDll)
     $game = $context.LoadFromAssemblyPath((Join-Path $managed 'Assembly-CSharp.dll'))
     $rootUpdate = [HarmonyLib.AccessTools]::Method($game.GetType('Verse.Root', $true), 'Update')
-    $consumer = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject($game.GetType('Verse.Mod', $true))
+    Add-Type -ReferencedAssemblies $game.Location -CompilerOptions '/nowarn:1701,1702' -TypeDefinition @'
+public sealed class OwnershipTestMod : Verse.Mod
+{
+    public OwnershipTestMod() : base(null) {}
+}
+'@
+    $consumer = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([OwnershipTestMod])
     $settings = [object]::new()
+    Add-Type -Path $CecilPath
     $copies = foreach ($name in 'standalone', 'embedded') {
         $directory = (New-Item -ItemType Directory -Path (Join-Path $OutputRoot $name) -Force).FullName
         $dll = Join-Path $directory 'Spine.dll'
-        Copy-Item -LiteralPath $sourceDll -Destination $dll -Force
-        [Reflection.Assembly]::LoadFile($dll)
+        if ($name -eq 'embedded') {
+            $embedded = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($sourceDll)
+            try {
+                $embedded.Name.Name = 'Spine.Embedded.OwnerFixture'
+                $embedded.Write($dll)
+            } finally {
+                $embedded.Dispose()
+            }
+        } else {
+            Copy-Item -LiteralPath $sourceDll -Destination $dll -Force
+        }
+        $context.LoadFromAssemblyPath($dll)
     }
     if ([object]::ReferenceEquals($copies[0], $copies[1])) { throw 'Expected two independently loaded Spine copies.' }
 
@@ -57,12 +75,12 @@ try {
                 $remaining = @([HarmonyLib.Harmony]::GetPatchInfo($rootUpdate).Postfixes)
                 if ($remaining.Count -ne 2 -or 'Spine.Tests.Unrelated' -notin $remaining.owner -or
                     ![object]::ReferenceEquals(($remaining | Where-Object owner -ne 'Spine.Tests.Unrelated').PatchMethod.DeclaringType.Assembly, $copies[1 - $first])) {
-                    throw "Releasing copy $first removed a patch owned by another copy."
+                    throw "Releasing copy $first removed another patch. Count $($remaining.Count). Owners: $($remaining.owner -join ", ")."
                 }
                 $leases[1 - $first].Dispose()
                 $remaining = @([HarmonyLib.Harmony]::GetPatchInfo($rootUpdate).Postfixes)
                 if ($remaining.Count -ne 1 -or $remaining[0].owner -ne 'Spine.Tests.Unrelated') {
-                    throw 'Releasing both copies must leave the unrelated patch.'
+                    throw "Releasing both copies must leave the unrelated patch. Order $first. Count $($remaining.Count). Owners: $($remaining.owner -join ', ')."
                 }
             } finally {
                 foreach ($lease in $leases) { $lease.Dispose() }

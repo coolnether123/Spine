@@ -58,6 +58,7 @@ namespace Spine.UI.ContextualSettings
         private readonly Dictionary<string, ConsumerRegistration> consumers =
             new Dictionary<string, ConsumerRegistration>(StringComparer.Ordinal);
         private HarmonyLib.Harmony harmony;
+        private MethodInfo patchedUpdate;
         private bool installed;
 
         internal static readonly ContextualSettingsService Instance =
@@ -239,11 +240,12 @@ namespace Spine.UI.ContextualSettings
                         typeof(ContextualSettingsService),
                         nameof(AfterRootUpdate)));
                 harmony = instance;
+                patchedUpdate = update;
                 installed = true;
             }
             catch
             {
-                instance.UnpatchAll(HarmonyId);
+                instance.Unpatch(update, HarmonyPatchType.Postfix, HarmonyId);
                 throw;
             }
         }
@@ -335,8 +337,9 @@ namespace Spine.UI.ContextualSettings
         private void Uninstall()
         {
             deferred.Clear();
-            harmony?.UnpatchAll(HarmonyId);
+            harmony?.Unpatch(patchedUpdate, HarmonyPatchType.Postfix, HarmonyId);
             harmony = null;
+            patchedUpdate = null;
             installed = false;
         }
 
