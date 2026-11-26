@@ -340,31 +340,14 @@ namespace Spine.UI.SettingsFramework
             bool disabled = false,
             float step = 0f)
         {
-            const float ReadoutWidth = 54f;
             const float SliderHeight = 18f;
 
             Rect labelRect;
             Rect rightRect;
             GetControlRects(rect, 0.48f, out labelRect, out rightRect);
-            Rect readoutRect = new Rect(
-                rightRect.xMax - ReadoutWidth,
-                rect.y,
-                ReadoutWidth,
-                rect.height);
-            Rect sliderRect = new Rect(
-                rightRect.x,
-                rect.y + (rect.height - SliderHeight) * 0.5f,
-                Mathf.Max(24f, rightRect.width - ReadoutWidth - 6f),
-                SliderHeight);
-
             DrawSettingLabel(labelRect, label, disabled);
-
-            TextAnchor previousAnchor = Text.Anchor;
-            Text.Anchor = TextAnchor.MiddleRight;
-            Widgets.Label(
-                readoutRect,
-                valueLabel ?? value.ToString("0.00"));
-            Text.Anchor = previousAnchor;
+            DrawSliderReadout(ref rightRect, valueLabel ?? value.ToString("0.00"));
+            Rect sliderRect = CenteredControlRect(rightRect, SliderHeight);
 
             bool previousEnabled = GUI.enabled;
             Color previousColor = GUI.color;
@@ -492,8 +475,9 @@ namespace Spine.UI.SettingsFramework
         private static void DrawSliderReadout(ref Rect track, string value)
         {
             Rect readout = track;
-            readout.xMin = Mathf.Max(track.x, track.xMax - 54f);
-            track.xMax = Mathf.Max(track.x, readout.x - 6f);
+            float valueWidth = Mathf.Min(54f, Mathf.Ceil(Text.CalcSize(value).x) + 2f);
+            readout.xMin = Mathf.Max(track.x, track.xMax - valueWidth);
+            track.xMax = Mathf.Max(track.x, readout.x - 11f);
             TextAnchor anchor = Text.Anchor;
             Text.Anchor = TextAnchor.MiddleRight;
             Widgets.Label(readout, value);

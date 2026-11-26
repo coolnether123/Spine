@@ -910,7 +910,7 @@ namespace Spine.UI.SettingsFramework
             if (pixelScroll)
             {
                 BeginPixelScroll(listRect, ref _scrollPosition, viewHeight);
-                SettingsDocument.Section section = document.SectionAt(geometry.IndexAt(_scrollPosition.y));
+                SettingsDocument.Section section = document.SectionAt(geometry.IndexAt(_scrollPosition.y + listRect.height * 0.2f));
                 if (!ReferenceEquals(section.Category, _currentSection?.Category) ||
                     !ReferenceEquals(section.Child, _currentSection?.Child) || _currentSection == null)
                 {
@@ -1134,10 +1134,8 @@ namespace Spine.UI.SettingsFramework
                     _pinnedBottom,
                     settingsObject,
                     onSettingsChanged);
-                Widgets.DrawLineHorizontal(
-                    rect.x,
-                    bandY - (PinnedBandGap / 2f),
-                    rect.width);
+                Widgets.DrawBoxSolid(new Rect(rect.x, bandY - PinnedBandGap, rect.width, 1f / Prefs.UIScale),
+                    new Color(0.72f, 0.72f, 0.69f, 0.25f));
                 listRect.yMax -= bottomHeight + PinnedBandGap;
             }
 

@@ -10,7 +10,7 @@ function Require-Source([string]$source, [string]$pattern, [string]$message) {
 
 # These source contracts cover Unity draw calls that the pure executable cannot run.
 Require-Source $drawer '(?s)DrawHeader\(headerRect, ref viewMode\);.*?_showNavigation = viewMode == SettingsViewMode.Advanced && categories.Count > 0;.*?new SettingsDocument\(visibleSettings, categories, Filters,' 'Apply view mode and real filters before building the table of contents.'
-Require-Source $drawer '(?s)BeginPixelScroll\(listRect, ref _scrollPosition, viewHeight\);\s*SettingsDocument.Section section = document.SectionAt\(geometry.IndexAt\(_scrollPosition.y\)\);' 'Track the row intersecting the top after applying right-pane scrolling.'
+Require-Source $drawer '(?s)BeginPixelScroll\(listRect, ref _scrollPosition, viewHeight\);\s*SettingsDocument.Section section = document.SectionAt\(geometry.IndexAt\(_scrollPosition.y \+ listRect.height \* 0.2f\)\);' 'Track the row one fifth down the right pane after scrolling.'
 Require-Source $drawer '(?s)if \(_revealCurrentSection && activeIndex >= 0\).*?_categoryScrollPosition.y = SettingsPrimaryNavigation.RevealScroll' 'Scroll spy reveals the active tree row using only the left scroll state.'
 Require-Source $drawer '(?s)private List<SettingsFilterDefinition> PrimaryCategories\(\).*?Filters.Where\(SettingsPrimaryNavigation.IsCategory\)' 'Small and unmarked consumers must retain the simple list.'
 Require-Source $drawer '(?s)for \(int index = 0; !_useLightSectionStyle && index < rows.Count; index\+\+\).*?SettingWidgets.DrawSectionPanel\(' 'Unmarked settings must retain their original section panels.'
