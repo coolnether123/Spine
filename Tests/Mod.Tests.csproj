@@ -8,6 +8,7 @@
     <RwtTestSupportProject Condition="'$(RwtTestSupportProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\Worktrees\RimWorld-Tooling\phase-a\test-support\RimWorld.ModTestSupport\RimWorld.ModTestSupport.csproj</RwtTestSupportProject>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Fixtures/**/*.cs" />
     <Compile Include="..\Source\Spine\UI\SettingsFramework\SettingsFilterDefinition.cs"
              Link="SettingsFramework\SettingsFilterDefinition.cs" />
     <Compile Include="..\Source\Compatibility\LegacyReadOnlyCollections.cs"

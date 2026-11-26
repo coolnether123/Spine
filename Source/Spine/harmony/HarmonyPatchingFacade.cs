@@ -281,7 +281,7 @@ namespace Spine.Harmony
                 IList<MethodBase> patched = LegacyBcl.IsNull(patchType)
                     ? new List<MethodBase>()
                     : facade.PatchType(harmony, patchType, effective);
-                if (patched.Count != expectedPatchCount)
+                if (success && patched.Count != expectedPatchCount)
                 {
                     success = false;
                     Log.Error(logPrefix + " patch " + name + " expected " +

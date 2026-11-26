@@ -87,7 +87,8 @@ namespace Spine.Harmony
                 }
 
                 var proc = new PatchClassProcessor(h, type);
-                var patched = PatchWithOptions(proc, type, options);
+                var patched = PatchWithOptions(proc, type, options, out bool rejected);
+                if (rejected) return new MethodBase[0];
 
                 if (patched != null && patched.Count > 0)
                 {
@@ -106,125 +107,149 @@ namespace Spine.Harmony
             }
         }
 
-        private static readonly FieldInfo PatchMethods =
-            AccessTools.Field(typeof(PatchClassProcessor), "patchMethods");
-        private static readonly FieldInfo AuxiliaryMethods =
-            AccessTools.Field(typeof(PatchClassProcessor), "auxilaryMethods");
-        private static readonly MethodInfo GetBulkMethods =
-            AccessTools.Method(typeof(PatchClassProcessor), "GetBulkMethods");
-        private static readonly FieldInfo PatchInfo =
-            AccessTools.Field(typeof(PatchClassProcessor).Assembly.GetType("HarmonyLib.AttributePatch"), "info");
-        private static readonly MethodInfo GetOriginalMethod =
-            AccessTools.Method(typeof(PatchClassProcessor).Assembly.GetType("HarmonyLib.PatchTools"), "GetOriginalMethod");
-        private static readonly MethodInfo GuardedTargets =
-            AccessTools.Method(typeof(HarmonyUtil), nameof(ResolveGuardedTargets));
+        private const BindingFlags InstanceMembers = BindingFlags.Instance | BindingFlags.NonPublic;
+        private static readonly Type ProcessorType = typeof(PatchClassProcessor);
+        private static readonly FieldInfo PatchMethods = ProcessorType.GetField("patchMethods", InstanceMembers);
+        private static readonly FieldInfo AuxiliaryMethods = ProcessorType.GetField("auxilaryMethods", InstanceMembers);
+        private static readonly MethodInfo GetBulkMethods = ProcessorType.GetMethod(
+            "GetBulkMethods", InstanceMembers, null, Type.EmptyTypes, null);
+        private static readonly FieldInfo PatchInfo = ProcessorType.Assembly.GetType("HarmonyLib.AttributePatch")
+            ?.GetField("info", BindingFlags.Public | InstanceMembers);
+        private static readonly MethodInfo GetOriginalMethod = ProcessorType.Assembly.GetType("HarmonyLib.PatchTools")
+            ?.GetMethod("GetOriginalMethod", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+                null, new[] { typeof(HarmonyMethod) }, null);
+        private static readonly MethodInfo RunPrepare = ProcessorType.GetMethods(InstanceMembers)
+            .FirstOrDefault(method => method.Name == "RunMethod" && method.IsGenericMethodDefinition &&
+                method.GetGenericArguments().Length == 2 && method.GetParameters().Length == 4)
+            ?.MakeGenericMethod(typeof(HarmonyPrepare), typeof(bool));
+        private static readonly MethodInfo GuardedPrepare = typeof(HarmonyUtil).GetMethod(
+            nameof(PrepareGuardedPatch), BindingFlags.Static | BindingFlags.NonPublic);
+        private static readonly MethodInfo CachedTargets = typeof(HarmonyUtil).GetMethod(
+            nameof(ResolveCachedTargets), BindingFlags.Static | BindingFlags.NonPublic);
 
+        [ThreadStatic]
+        private static Func<bool> prepare;
         [ThreadStatic]
         private static Func<IEnumerable<MethodBase>> resolveTargets;
 
         private static List<MethodInfo> PatchWithOptions(
-            PatchClassProcessor processor, Type patchType, PatchOptions options)
+            PatchClassProcessor processor, Type patchType, PatchOptions options, out bool rejected)
         {
-            if (LegacyBcl.IsNull(PatchMethods) || LegacyBcl.IsNull(AuxiliaryMethods) ||
-                LegacyBcl.IsNull(GetBulkMethods) || LegacyBcl.IsNull(PatchInfo) ||
-                LegacyBcl.IsNull(GetOriginalMethod))
-                throw new NotSupportedException("This Harmony version cannot resolve guarded patch targets.");
-
-            var patches = PatchMethods.GetValue(processor) as System.Collections.IEnumerable;
-            var auxiliary = AuxiliaryMethods.GetValue(processor) as Dictionary<Type, MethodInfo>;
-            if (patches == null || auxiliary == null)
-                return processor.Patch();
+            rejected = false;
+            var patches = PatchMethods?.GetValue(processor) as System.Collections.IEnumerable;
+            var auxiliary = AuxiliaryMethods?.GetValue(processor) as Dictionary<Type, MethodInfo>;
+            if (patches == null || auxiliary == null || LegacyBcl.IsNull(GetBulkMethods) ||
+                LegacyBcl.IsNull(PatchInfo) || LegacyBcl.IsNull(GetOriginalMethod) || LegacyBcl.IsNull(RunPrepare))
+                return PatchWithoutOptions(processor);
 
             var attributes = new List<HarmonyMethod>();
             foreach (object patch in patches)
             {
-                var info = (HarmonyMethod)PatchInfo.GetValue(patch);
+                var info = PatchInfo.GetValue(patch) as HarmonyMethod;
+                if (info == null) return PatchWithoutOptions(processor);
+                attributes.Add(info);
+            }
+            foreach (HarmonyMethod info in attributes)
+            {
                 if (options.Before != null) info.before = options.Before;
                 if (options.After != null) info.after = options.After;
                 if (options.Priority.HasValue) info.priority = options.Priority.Value;
-                attributes.Add(info);
             }
 
             var bulkHook = typeof(HarmonyTargetMethods);
             var singleHook = typeof(HarmonyTargetMethod);
-            auxiliary.TryGetValue(bulkHook, out MethodInfo originalBulk);
-            auxiliary.TryGetValue(singleHook, out MethodInfo originalSingle);
+            bool patchAll = patchType.IsDefined(typeof(HarmonyPatchAll), true);
+            auxiliary.TryGetValue(bulkHook, out MethodInfo bulk);
+            auxiliary.TryGetValue(singleHook, out MethodInfo single);
+            MethodInfo targetHook = bulk ?? single;
 
-            // HarmonyPatchAll bypasses target hooks and resolves a static list.
-            if (patchType.IsDefined(typeof(HarmonyPatchAll), true))
-            {
-                ValidateTargets(patchType, (List<MethodBase>)GetBulkMethods.Invoke(processor, null), options);
-                ValidateAttributeTargets(patchType, attributes, options);
+            // Only the conventional parameterless selectors received the 1.0.1 struct guard.
+            bool guardStructs = !patchAll && !options.AllowStructReturns && LegacyBcl.IsNotNull(targetHook) &&
+                (targetHook.Name == "TargetMethods" || targetHook.Name == "TargetMethod") &&
+                targetHook.GetParameters().Length == 0;
+            bool guardSensitive = !options.AllowDangerousPatches && SensitiveDeny.Count != 0;
+            if (HasDangerousAttribute(patchType) || (!guardStructs && !guardSensitive))
                 return processor.Patch();
-            }
 
-            // Interpose on the processor's own target hook so it runs after
-            // HarmonyPrepare and lets Harmony invoke the original hook once.
+            var prepareHook = typeof(HarmonyPrepare);
+            auxiliary.TryGetValue(prepareHook, out MethodInfo originalPrepare);
+            var previousPrepare = prepare;
             var previousResolver = resolveTargets;
-            resolveTargets = () =>
+            MethodBase rejectedTarget = null;
+            string rejection = null;
+            prepare = () =>
             {
-                RestoreTargetHook(auxiliary, bulkHook, originalBulk);
-                RestoreTargetHook(auxiliary, singleHook, originalSingle);
-                var targets = (List<MethodBase>)GetBulkMethods.Invoke(processor, null);
-                ValidateTargets(patchType, targets, options);
-                ValidateAttributeTargets(patchType, attributes, options);
-                return targets;
+                // Restore Prepare immediately so Harmony also uses it on each individual target.
+                if (LegacyBcl.IsNull(originalPrepare)) auxiliary.Remove(prepareHook);
+                else auxiliary[prepareHook] = originalPrepare;
+                if (!(bool)RunPrepare.Invoke(processor, new object[] { true, false, null, new object[0] }))
+                    return false;
+
+                List<MethodBase> targets;
+                try
+                {
+                    targets = (List<MethodBase>)GetBulkMethods.Invoke(processor, null);
+                }
+                catch (TargetInvocationException exception)
+                {
+                    // Let genuine selector errors reach Harmony's normal cleanup path.
+                    if (!patchAll)
+                    {
+                        resolveTargets = () => throw exception.InnerException ?? exception;
+                        auxiliary.Remove(singleHook);
+                        auxiliary[bulkHook] = CachedTargets;
+                    }
+                    return true;
+                }
+
+                IEnumerable<MethodBase> validationTargets = targets;
+                if (targets.Count == 0 && guardSensitive)
+                    validationTargets = attributes.Select(info =>
+                        (MethodBase)GetOriginalMethod.Invoke(null, new object[] { info }));
+                foreach (MethodBase target in validationTargets)
+                {
+                    if (LegacyBcl.IsNull(target)) continue;
+                    if (guardSensitive && SensitiveDeny.Contains(TargetKey(target)))
+                        rejection = "skipped: sensitive target requires [Dangerous]";
+                    else if (guardStructs && IsStructReturn(target))
+                        rejection = "skipped: struct-return target not allowed";
+                    if (rejection == null) continue;
+                    rejectedTarget = target;
+                    return false;
+                }
+
+                if (!patchAll && LegacyBcl.IsNotNull(targetHook))
+                {
+                    resolveTargets = () => targets;
+                    auxiliary.Remove(singleHook);
+                    auxiliary[bulkHook] = CachedTargets;
+                }
+                return true;
             };
-            auxiliary[bulkHook] = GuardedTargets;
-            auxiliary.Remove(singleHook);
+            auxiliary[prepareHook] = GuardedPrepare;
             try
             {
-                return processor.Patch();
+                var patched = processor.Patch();
+                rejected = rejection != null;
+                if (rejected) options.OnResult?.Invoke(rejectedTarget, rejection);
+                return patched;
             }
             finally
             {
+                prepare = previousPrepare;
                 resolveTargets = previousResolver;
             }
         }
 
-        private static IEnumerable<MethodBase> ResolveGuardedTargets()
+        private static List<MethodInfo> PatchWithoutOptions(PatchClassProcessor processor)
         {
-            return resolveTargets();
+            MMLog.WarnOnce("HarmonyUtil.PatchWithoutOptions",
+                "Harmony's guarded installer is unavailable. Applying patches with Harmony defaults.");
+            return processor.Patch();
         }
 
-        private static void RestoreTargetHook(
-            Dictionary<Type, MethodInfo> auxiliary, Type hook, MethodInfo original)
-        {
-            if (LegacyBcl.IsNull(original)) auxiliary.Remove(hook);
-            else auxiliary[hook] = original;
-        }
-
-        private static void ValidateAttributeTargets(
-            Type patchType, IEnumerable<HarmonyMethod> attributes, PatchOptions options)
-        {
-            foreach (HarmonyMethod attribute in attributes)
-            {
-                var target = (MethodBase)GetOriginalMethod.Invoke(null, new object[] { attribute });
-                if (LegacyBcl.IsNotNull(target))
-                    ValidateTarget(patchType, target, options);
-            }
-        }
-
-        private static void ValidateTargets(Type patchType, IEnumerable<MethodBase> targets, PatchOptions options)
-        {
-            foreach (var target in targets)
-                ValidateTarget(patchType, target, options);
-        }
-
-        private static void ValidateTarget(Type patchType, MethodBase target, PatchOptions options)
-        {
-            if (HasDangerousAttribute(patchType)) return;
-            if (!options.AllowDangerousPatches && SensitiveDeny.Contains(TargetKey(target)))
-            {
-                options.OnResult?.Invoke(target, "skipped: sensitive target requires [Dangerous]");
-                throw new InvalidOperationException("Sensitive target requires [Dangerous].");
-            }
-            if (!options.AllowStructReturns && IsStructReturn(target))
-            {
-                options.OnResult?.Invoke(target, "skipped: struct-return target not allowed");
-                throw new InvalidOperationException("Struct-return target not allowed.");
-            }
-        }
+        private static bool PrepareGuardedPatch() => prepare();
+        private static IEnumerable<MethodBase> ResolveCachedTargets() => resolveTargets();
 
         public static bool IsStructReturn(MethodBase m)
         {
