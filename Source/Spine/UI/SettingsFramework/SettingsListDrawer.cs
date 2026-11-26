@@ -532,7 +532,7 @@ namespace Spine.UI.SettingsFramework
                         Widgets.DrawBoxSolid(new Rect(row.x, row.y + 2f, markerWidth, row.height - 4f),
                             new Color(0.77f, 0.63f, 0.39f));
                     }
-                    else if (pointerInRail && Mouse.IsOver(row)) Widgets.DrawLightHighlight(row);
+                    else if (PointerOverVisibleControl(pointerInRail, row)) Widgets.DrawLightHighlight(row);
                     if (entry.HasChildren)
                         DrawNavigationDisclosure(entry.Category, row);
 
@@ -1107,6 +1107,9 @@ namespace Spine.UI.SettingsFramework
         private static bool OverlapsViewport(float start, float end, float scroll, float height) =>
             height > 0f && end > scroll && start < scroll + height;
 
+        private static bool PointerOverVisibleControl(bool pointerInViewport, Rect rect) =>
+            pointerInViewport && Mouse.IsOver(rect);
+
         private void ReleaseNumericFocusAfterScroll()
         {
             if (_lastListScrollY == _scrollPosition.y) return;
@@ -1453,7 +1456,7 @@ namespace Spine.UI.SettingsFramework
             float gutter = LeftGutter();
             float indent = gutter + depth * IndentPerLevel;
             Rect contentRect = new Rect(controlRow.x + indent, controlRow.y, controlRow.width - indent, controlRow.height);
-            if (pointerInViewport && Mouse.IsOver(rect))
+            if (PointerOverVisibleControl(pointerInViewport, rect))
             {
                 Widgets.DrawHighlight(GetPanelRowRect(rect, def, depth));
             }
@@ -1472,7 +1475,7 @@ namespace Spine.UI.SettingsFramework
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             }
 
-            bool isHovered = pointerInViewport && Mouse.IsOver(controlRow);
+            bool isHovered = PointerOverVisibleControl(pointerInViewport, controlRow);
             IReadOnlyList<SettingSupersession> supersessions = LegacyReadOnlyCollections.EmptyList<SettingSupersession>();
             IReadOnlyList<SettingDefinition> supersededSettings = LegacyReadOnlyCollections.EmptyList<SettingDefinition>();
             if (isHovered && def.Supersessions != null && def.Supersessions.Count > 0)
@@ -1886,7 +1889,7 @@ namespace Spine.UI.SettingsFramework
                     pointerInViewport);
             }
 
-            if (!string.IsNullOrEmpty(tooltip) &&
+            if (pointerInViewport && !string.IsNullOrEmpty(tooltip) &&
                 !DescribedFloatMenu.AnyOpen &&
                 (!hasVisibleReset || !Mouse.IsOver(visibleResetRect)))
             {
@@ -2290,7 +2293,7 @@ namespace Spine.UI.SettingsFramework
                     {
                         Rect actionRect = new Rect(actionX, nextY, actionWidth, MeasureText(actionLabel, actionWidth, GameFont.Small));
                         nextY = actionRect.yMax + 4f;
-                        bool hovered = pointerInViewport && Mouse.IsOver(actionRect);
+                        bool hovered = PointerOverVisibleControl(pointerInViewport, actionRect);
                         GUI.color = hovered ? Color.white : SuppressionLinkColor;
                         bool clicked = Widgets.ButtonText(
                             actionRect,
@@ -2331,7 +2334,7 @@ namespace Spine.UI.SettingsFramework
                     GetLabel?.Invoke(suppressor) ?? suppressor.Label ?? suppressor.Id;
                 float linkWidth = rect.width;
                 Rect linkRect = new Rect(rect.x, nextY, linkWidth, MeasureText(linkText, linkWidth, GameFont.Small));
-                bool linkHovered = pointerInViewport && Mouse.IsOver(linkRect);
+                bool linkHovered = PointerOverVisibleControl(pointerInViewport, linkRect);
                 GUI.color = linkHovered ? Color.white : SuppressionLinkColor;
                 Widgets.Label(linkRect, linkText);
                 Widgets.DrawLineHorizontal(linkRect.x, linkRect.yMax - 3f, linkWidth);
