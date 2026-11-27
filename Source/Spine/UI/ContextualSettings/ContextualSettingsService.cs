@@ -34,25 +34,47 @@ namespace Spine.UI.ContextualSettings
         }
 
 #if NET10_0_OR_GREATER
-        private static Rect ClipWaylithGroups(Rect screenRect)
+        private static bool waylithGroupsUnavailable;
+
+        private static bool TryGetWaylithGeometry(ref Rect rect, bool clip, out Vector2 offset)
+        {
+            offset = Vector2.zero;
+            if (waylithGroupsUnavailable) return false;
+            try
+            {
+                offset = GetWaylithGeometry(ref rect, clip);
+                return true;
+            }
+            catch (Exception error) when (error is MissingMemberException || error is TypeLoadException)
+            {
+                waylithGroupsUnavailable = true;
+                MMLog.WarnOnce("ContextualSettings.WaylithGroups",
+                    "Waylith group geometry is unavailable: " + error.Message);
+                return false;
+            }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static Vector2 GetWaylithGeometry(ref Rect rect, bool clip)
         {
             var backend = UnityStubs.Gui.GuiBackend.Current;
-            if (backend == null || backend.GroupCount == 0) return screenRect;
+            int count = backend?.GroupCount ?? 0;
+            if (count == 0) return Vector2.zero;
 
-            backend.GetGroup(backend.GroupCount - 1, out _, out Vector2 currentOffset);
-            Vector2 parentOffset = Vector2.zero;
-            for (int i = 0; i < backend.GroupCount; i++)
+            backend.GetGroup(count - 1, out _, out Vector2 offset);
+            if (clip)
             {
-                // Waylith stores each viewport in its parent's GUI space and the
-                // cumulative offset after entering the group. GUIToScreenPoint
-                // uses the current offset; undo the difference for each parent.
-                backend.GetGroup(i, out Rect viewport, out Vector2 nextOffset);
-                Rect clip = ScreenRect(viewport);
-                clip.position += parentOffset - currentOffset;
-                screenRect = Intersect(screenRect, clip);
-                parentOffset = nextOffset;
+                // Each viewport is in its parent's GUI space, before the UI scale.
+                Vector2 parentOffset = Vector2.zero;
+                for (int i = 0; i < count; i++)
+                {
+                    backend.GetGroup(i, out Rect viewport, out Vector2 nextOffset);
+                    viewport.position += parentOffset - offset;
+                    rect = Intersect(rect, viewport);
+                    parentOffset = nextOffset;
+                }
             }
-            return screenRect;
+            return offset;
         }
 #endif
 
@@ -62,9 +84,33 @@ namespace Spine.UI.ContextualSettings
 
         internal static Rect ScreenRect(Rect rect)
         {
+#if NET10_0_OR_GREATER
+            if (TryGetWaylithGeometry(ref rect, false, out Vector2 offset))
+            {
+                // Waylith's renderer transforms the group offset with the UI matrix.
+                Matrix4x4 matrix = GUI.matrix;
+                Vector3 first = matrix.MultiplyPoint3x4(new Vector3(rect.xMin + offset.x, rect.yMin + offset.y));
+                Vector3 second = matrix.MultiplyPoint3x4(new Vector3(rect.xMax + offset.x, rect.yMax + offset.y));
+                return Rect.MinMaxRect(first.x, first.y, second.x, second.y);
+            }
+#endif
             Vector2 min = GUIUtility.GUIToScreenPoint(new Vector2(rect.xMin, rect.yMin));
             Vector2 max = GUIUtility.GUIToScreenPoint(new Vector2(rect.xMax, rect.yMax));
             return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+        }
+
+        private static bool TryGetBindingRects(Rect rect, out Rect visibleRect, out Rect screenRect)
+        {
+            visibleRect = CurrentClip == null ? rect : Intersect(rect, CurrentClip());
+#if NET10_0_OR_GREATER
+            TryGetWaylithGeometry(ref visibleRect, true, out _);
+#endif
+            screenRect = default;
+            if (visibleRect.width <= 0f || visibleRect.height <= 0f) return false;
+            screenRect = ScreenRect(visibleRect);
+            if (SettingsClip.HasValue)
+                screenRect = Intersect(screenRect, SettingsClip.Value);
+            return screenRect.width > 0f && screenRect.height > 0f;
         }
 
         internal static Rect Intersect(Rect first, Rect second)
@@ -161,22 +207,11 @@ namespace Spine.UI.ContextualSettings
                 return false;
             }
 
-            if (CurrentClip != null)
-            {
-                visibleRect = Intersect(visibleRect, CurrentClip());
-            }
-            if (visibleRect.width <= 0f || visibleRect.height <= 0f) return false;
-
-            Rect screenRect = ScreenRect(visibleRect);
-#if NET10_0_OR_GREATER
-            screenRect = ClipWaylithGroups(screenRect);
-#endif
-            if (SettingsClip.HasValue)
-                screenRect = Intersect(screenRect, SettingsClip.Value);
-            if (screenRect.width <= 0f || screenRect.height <= 0f) return false;
+            if (!TryGetBindingRects(visibleRect, out visibleRect, out Rect screenRect)) return false;
 
             Event evt = Event.current;
-            Vector2 screenMouse = evt == null ? Vector2.zero : GUIUtility.GUIToScreenPoint(evt.mousePosition);
+            Vector2 screenMouse = evt == null ? Vector2.zero :
+                ScreenRect(new Rect(evt.mousePosition, Vector2.zero)).position;
             bool pointerInside = evt != null && screenRect.Contains(screenMouse);
             if (options.RegisterTooltip && pointerInside)
             {
