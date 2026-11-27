@@ -114,3 +114,23 @@ public static class GuardedStructPatch
     [HarmonyPostfix]
     private static void Postfix(ref TestStruct __result) => __result.Value++;
 }
+
+[HarmonyPatch(typeof(TestTargets), nameof(TestTargets.Int))]
+public static class FailingConsumerPrepare
+{
+    [HarmonyPrepare]
+    private static bool BeforeInstall() => throw new InvalidOperationException("prepare fixture failure");
+
+    [HarmonyPostfix]
+    private static void Postfix() { }
+}
+
+[HarmonyPatch]
+public static class FailingConsumerSelector
+{
+    [HarmonyTargetMethod]
+    private static MethodBase SelectTarget() => throw new InvalidOperationException("selector fixture failure");
+
+    [HarmonyPostfix]
+    private static void Postfix() { }
+}

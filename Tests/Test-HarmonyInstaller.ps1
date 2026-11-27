@@ -61,7 +61,7 @@ try {
         $path = if ($mode -eq 'PatchTypeOnce') { $fixtureDll } else { $secondDll }
         $fixture = $hostContext.LoadFromAssemblyPath($path)
         if ($mode -eq 'PatchTypeOnce') {
-            foreach ($name in 'DynamicBoolPatch','IntPatch','StructPatch','BulkStructPatch','SensitivePatch','GuardedStructPatch') {
+            foreach ($name in 'DynamicBoolPatch','IntPatch','StructPatch','BulkStructPatch','SensitivePatch','GuardedStructPatch','FailingConsumerPrepare','FailingConsumerSelector') {
                 $type = $fixture.GetType($name, $true)
                 $expected = $name -notin 'SensitivePatch','GuardedStructPatch'
                 Assert-That ($installer.PatchTypeOnce($name, $type, 1, $options) -eq $expected) "$mode returned an unexpected result for $name."
@@ -92,7 +92,10 @@ try {
         Assert-That ($null -eq $guarded.GetField('CleanupException').GetValue($null)) "$mode gave struct cleanup a rejection exception."
         Assert-That (@($reports | Where-Object { $_ -match 'skipped: sensitive target' }).Count -eq 1) "$mode did not report the sensitive rejection once. $reports"
         Assert-That (@($reports | Where-Object { $_ -match 'skipped: struct-return' }).Count -eq 1) "$mode did not report the struct rejection once. $reports"
-        Assert-That (@($reports | Where-Object { $_ -match 'error:' }).Count -eq 0) "$mode threw during installation. $reports"
+        $errors = @($reports | Where-Object { $_ -match 'error:' })
+        Assert-That ($errors.Count -eq 2) "$mode did not report exactly two consumer failures. $reports"
+        Assert-That ([bool]($errors -match 'FailingConsumerPrepare\.BeforeInstall: prepare fixture failure')) "$mode did not name the consumer Prepare method. $errors"
+        Assert-That ([bool]($errors -match 'FailingConsumerSelector\.SelectTarget: selector fixture failure')) "$mode did not name the consumer TargetMethod. $errors"
         foreach ($method in $target.GetMethod('Bool'),$target.GetMethod('Int'),$target.GetMethod('Struct'),$bulkTarget.GetMethod('Struct')) {
             $patches = @([HarmonyLib.Harmony]::GetPatchInfo($method).Postfixes)
             Assert-That ($patches.Count -eq 1 -and $patches[0].owner -eq $owner -and

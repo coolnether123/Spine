@@ -118,14 +118,26 @@ namespace Spine.Harmony
         private static readonly MethodInfo GetOriginalMethod = ProcessorType.Assembly.GetType("HarmonyLib.PatchTools")
             ?.GetMethod("GetOriginalMethod", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
                 null, new[] { typeof(HarmonyMethod) }, null);
-        private static readonly MethodInfo RunPrepare = ProcessorType.GetMethods(InstanceMembers)
-            .FirstOrDefault(method => method.Name == "RunMethod" && method.IsGenericMethodDefinition &&
-                method.GetGenericArguments().Length == 2 && method.GetParameters().Length == 4)
-            ?.MakeGenericMethod(typeof(HarmonyPrepare), typeof(bool));
+        private static readonly MethodInfo RunPrepare = FindRunPrepare();
         private static readonly MethodInfo GuardedPrepare = typeof(HarmonyUtil).GetMethod(
             nameof(PrepareGuardedPatch), BindingFlags.Static | BindingFlags.NonPublic);
         private static readonly MethodInfo CachedTargets = typeof(HarmonyUtil).GetMethod(
             nameof(ResolveCachedTargets), BindingFlags.Static | BindingFlags.NonPublic);
+
+        private static MethodInfo FindRunPrepare()
+        {
+            var method = ProcessorType.GetMethods(InstanceMembers)
+                .FirstOrDefault(candidate => candidate.Name == "RunMethod" && candidate.IsGenericMethodDefinition &&
+                    candidate.GetGenericArguments().Length == 2 && candidate.GetParameters().Length == 4);
+            try
+            {
+                return method?.MakeGenericMethod(typeof(HarmonyPrepare), typeof(bool));
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
 
         [ThreadStatic]
         private static Func<bool> prepare;
@@ -177,13 +189,22 @@ namespace Spine.Harmony
             var previousResolver = resolveTargets;
             MethodBase rejectedTarget = null;
             string rejection = null;
+            MethodInfo failedHook = null;
             prepare = () =>
             {
                 // Restore Prepare immediately so Harmony also uses it on each individual target.
                 if (LegacyBcl.IsNull(originalPrepare)) auxiliary.Remove(prepareHook);
                 else auxiliary[prepareHook] = originalPrepare;
-                if (!(bool)RunPrepare.Invoke(processor, new object[] { true, false, null, new object[0] }))
-                    return false;
+                try
+                {
+                    if (!(bool)RunPrepare.Invoke(processor, new object[] { true, false, null, new object[0] }))
+                        return false;
+                }
+                catch (TargetInvocationException)
+                {
+                    failedHook = originalPrepare;
+                    throw;
+                }
 
                 List<MethodBase> targets;
                 try
@@ -195,6 +216,7 @@ namespace Spine.Harmony
                     // Let genuine selector errors reach Harmony's normal cleanup path.
                     if (!patchAll)
                     {
+                        failedHook = targetHook;
                         resolveTargets = () => throw exception.InnerException ?? exception;
                         auxiliary.Remove(singleHook);
                         auxiliary[bulkHook] = CachedTargets;
@@ -233,6 +255,12 @@ namespace Spine.Harmony
                 rejected = rejection != null;
                 if (rejected) options.OnResult?.Invoke(rejectedTarget, rejection);
                 return patched;
+            }
+            catch (Exception exception) when (LegacyBcl.IsNotNull(failedHook))
+            {
+                throw new InvalidOperationException(
+                    $"{failedHook.DeclaringType.FullName}.{failedHook.Name}: {exception.GetBaseException().Message}",
+                    exception);
             }
             finally
             {
