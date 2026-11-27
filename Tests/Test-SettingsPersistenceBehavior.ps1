@@ -98,7 +98,11 @@ public static class SettingsPersistenceFixture
     {
         GenFilePaths.ConfigFolderPath = configuration;
         string path = Path.Combine(configuration, "CoolNether123.Spine.Preferences.xml");
+        const string broken = "<preferences><incomplete";
+        File.WriteAllText(path, broken);
+        Require(SpineUiPreferenceStore.GetInt("other", -1) == -1, "A corrupt file did not use the fallback.");
         File.WriteAllText(path, "<preferences><entry key='other' value='9'/></preferences>");
+        Require(SpineUiPreferenceStore.GetInt("other", -2) == -2, "The read path retried a failed file.");
         Func<Mutex> unavailable = () => throw new PlatformNotSupportedException("Named mutex unavailable");
         SpineUiPreferenceStore.SetInt("rail", 2, unavailable);
         var document = new XmlDocument();
@@ -107,7 +111,6 @@ public static class SettingsPersistenceFixture
         Require(document.SelectSingleNode("/preferences/entry[@key='rail']/@value").Value == "2", "Fallback did not write to disk.");
         Require(SpineUiPreferenceStore.GetInt("rail", 0) == 2, "Fallback did not update the cache.");
 
-        const string broken = "<preferences><incomplete";
         File.WriteAllText(path, broken);
         SpineUiPreferenceStore.SetInt("rail", 3, unavailable);
         Require(File.ReadAllText(path) == broken, "A failed disk read overwrote the existing store.");
@@ -135,4 +138,4 @@ try {
     Remove-Item -LiteralPath (Join-Path $temporary.FullName 'CoolNether123.Spine.Preferences.xml') -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $temporary.FullName
 }
-'PASS: preference persistence with unavailable mutex and failed disk merge, plus Scribe type fallback (10 assertions).'
+'PASS: preference persistence with unavailable mutex and failed disk merge, plus Scribe type fallback (12 assertions).'

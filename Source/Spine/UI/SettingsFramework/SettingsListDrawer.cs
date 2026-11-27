@@ -3236,7 +3236,12 @@ namespace Spine.UI.SettingsFramework
                     if (cached == null) cached = Read(Path.Combine(GenFilePaths.ConfigFolderPath, FileName));
                     return cached.TryGetValue(key, out int value) ? value : fallback;
                 }
-                catch (Exception error) { WarnOnce(error); return fallback; }
+                catch (Exception error)
+                {
+                    cached = new Dictionary<string, int>(StringComparer.Ordinal);
+                    WarnOnce(error);
+                    return fallback;
+                }
             }
         }
 
