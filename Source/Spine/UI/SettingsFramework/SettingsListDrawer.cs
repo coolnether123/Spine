@@ -902,21 +902,22 @@ namespace Spine.UI.SettingsFramework
             SettingsPinLayout.Partition(visibleSettings, _pinnedTop, _pinnedBottom, _scrollingSettings);
             bool pixelScroll = _showNavigation && _scrollingSettings.Count > 0;
             Rect fullRect = rect;
-            bool emptySearch = _showNavigation && isSearching && visibleSettings.Count == 0;
-            if (pixelScroll || emptySearch) rect = SnapViewport(NavigationContentRect(rect));
+            bool showSearchRail = _showNavigation && isSearching && _scrollingSettings.Count == 0;
+            if (pixelScroll || showSearchRail) rect = SnapViewport(NavigationContentRect(rect));
             _measuredListWidth = ScrollContentWidth(rect.width, pixelScroll);
+            if (showSearchRail)
+            {
+                _currentSection = null;
+                var unfiltered = BuildVisibleSettings(settingsObject, viewMode, useSearch: false);
+                unfiltered.RemoveAll(setting => setting.Pin == SettingPin.Top || setting.Pin == SettingPin.Bottom);
+                DrawPrimaryNavigation(fullRect, GetNavigationDocument(categories, settingsObject, viewMode,
+                    query: string.Empty, scope: _toolbarFilter, searching: false, navigationRows: unfiltered), clearSearch: true);
+            }
             if (visibleSettings.Count == 0)
             {
                 _drawnNumericControls.Clear();
                 _currentSection = null;
-                if (emptySearch)
-                {
-                    var unfiltered = BuildVisibleSettings(settingsObject, viewMode, useSearch: false);
-                    SettingsPinLayout.Partition(unfiltered, _pinnedTop, _pinnedBottom, _scrollingSettings);
-                    DrawPrimaryNavigation(fullRect, GetNavigationDocument(categories, settingsObject, viewMode,
-                        query: string.Empty, scope: _toolbarFilter, searching: false), clearSearch: true);
-                }
-                else _documentCache.Invalidate();
+                if (!showSearchRail) _documentCache.Invalidate();
                 DrawEmptyState(rect, settingsObject, ref viewMode);
                 return;
             }
@@ -926,7 +927,7 @@ namespace Spine.UI.SettingsFramework
             {
                 _drawnNumericControls.Clear();
                 _currentSection = null;
-                _documentCache.Invalidate();
+                if (!showSearchRail) _documentCache.Invalidate();
                 return;
             }
 
@@ -937,7 +938,7 @@ namespace Spine.UI.SettingsFramework
                 DrawPrimaryNavigation(fullRect, document);
                 listRect = SnapViewport(listRect);
             }
-            else _documentCache.Invalidate();
+            else if (!showSearchRail) _documentCache.Invalidate();
 
             List<SettingDefinition> rows = document?.Rows ?? _scrollingSettings;
             // Labels and suppression notices can change with another mod or a preview.
@@ -1123,16 +1124,18 @@ namespace Spine.UI.SettingsFramework
         }
 
         private SettingsDocument GetNavigationDocument(List<SettingsFilterDefinition> categories,
-            object settingsObject, SettingsViewMode viewMode, string query, SettingsFilterDefinition scope, bool searching)
+            object settingsObject, SettingsViewMode viewMode, string query, SettingsFilterDefinition scope, bool searching,
+            List<SettingDefinition> navigationRows = null)
         {
+            var rows = navigationRows ?? _scrollingSettings;
             float scale = Prefs.UIScale;
-            if (!_documentCache.Matches(_scrollingSettings, settingsObject, Filters, scope,
+            if (!_documentCache.Matches(rows, settingsObject, Filters, scope,
                 query, viewMode, _measuredListWidth, scale))
             {
-                var document = new SettingsDocument(_scrollingSettings, categories, Filters,
+                var document = new SettingsDocument(rows, categories, Filters,
                     (setting, filter) => FilterMatchDistance(setting, settingsObject, filter),
                     AllSettingsFilterLabel, searching);
-                _documentCache.Store(document, _scrollingSettings, settingsObject, Filters, scope,
+                _documentCache.Store(document, rows, settingsObject, Filters, scope,
                     query, viewMode, _measuredListWidth, scale);
             }
             return _documentCache.Document;
