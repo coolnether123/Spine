@@ -57,6 +57,12 @@ $consumerId = 'Spine.Tests.Clip'
 $router.GetType().GetMethod('Acquire', $members).Invoke($router, @($consumerId))
 $drawerType = $spine.GetType('Spine.UI.SettingsFramework.SettingsListDrawer', $true)
 $gestureMenuPosition = $drawerType.GetMethod('GestureMenuPosition', $members)
+$snap = $drawerType.GetMethod('SnapViewport', $members)
+$game = $runtime.LoadFromAssemblyPath((Join-Path $managed 'Assembly-CSharp.dll'))
+$prefsData = $game.GetType('Verse.Prefs', $true).GetField('data', $members)
+$prefs = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject($prefsData.FieldType)
+$prefsData.SetValue($null, $prefs)
+$uiScale = $prefs.GetType().GetField('uiScale', $members)
 $drawer = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject($drawerType)
 $consumer = $service.GetNestedType('ConsumerRegistration', $members).
     GetConstructors($members)[0].Invoke(@($consumerId, $null, $drawer, [object]::new()))
@@ -105,6 +111,7 @@ function Screen-Point([single]$x, [single]$y) {
 
 try {
     foreach ($scale in [single[]]@(1,1.25,1.5,2)) {
+        $uiScale.SetValue($prefs, $scale)
         $scaling = [Activator]::CreateInstance($vector3, [object[]]@($scale,$scale,[single]1))
         $gui.GetProperty('matrix').SetValue($null, $matrixScale.Invoke($null, @($scaling)))
 
@@ -119,6 +126,15 @@ try {
             [Math]::Abs($menu.y - ($hint.y / $scale - 62)) -lt 0.001) 'Gesture menu is detached from the rendered hint.'
         $tallMenu = $gestureMenuPosition.Invoke($null, @((Vector 18 25),[single]250,$scale))
         Assert-That ($tallMenu.y -eq 0) 'Gesture menu crossed the top of the screen.'
+
+        $fractional = Rect 11.2 13.7 120.35 49.5
+        $snapRect = $snap.Invoke($null, @($fractional))
+        foreach ($edge in @(@($fractional.min,$snapRect.min),@($fractional.max,$snapRect.max))) {
+            $before = Screen-Point $edge[0].x $edge[0].y
+            $after = Screen-Point $edge[1].x $edge[1].y
+            Assert-That ([Math]::Abs($after.x - [Math]::Round($before.x, [MidpointRounding]::AwayFromZero)) -lt 0.001 -and
+                [Math]::Abs($after.y - [Math]::Round($before.y, [MidpointRounding]::AwayFromZero)) -lt 0.001) 'Viewport did not snap to physical pixels.'
+        }
 
         $viewport = Rect 0 50 300 100
         $viewportStart = Screen-Point $viewport.x $viewport.y

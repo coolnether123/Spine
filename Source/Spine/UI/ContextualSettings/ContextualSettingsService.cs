@@ -93,9 +93,14 @@ namespace Spine.UI.ContextualSettings
                 Vector3 second = matrix.MultiplyPoint3x4(new Vector3(rect.xMax + offset.x, rect.yMax + offset.y));
                 return Rect.MinMaxRect(first.x, first.y, second.x, second.y);
             }
-#endif
             Vector2 min = GUIUtility.GUIToScreenPoint(new Vector2(rect.xMin, rect.yMin));
             Vector2 max = GUIUtility.GUIToScreenPoint(new Vector2(rect.xMax, rect.yMax));
+#else
+            // RimWorld's wrapper accounts for the GUI matrix and returns UI units.
+            float scale = Prefs.UIScale;
+            Vector2 min = Verse.UI.GUIToScreenPoint(new Vector2(rect.xMin, rect.yMin)) * scale;
+            Vector2 max = Verse.UI.GUIToScreenPoint(new Vector2(rect.xMax, rect.yMax)) * scale;
+#endif
             return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         }
 
