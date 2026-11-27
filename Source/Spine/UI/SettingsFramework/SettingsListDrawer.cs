@@ -414,7 +414,9 @@ namespace Spine.UI.SettingsFramework
                     if (gesture == current) label = ContextualHintPolicy.Format(ContextualGestureCurrentFormat, label);
                     options.Add(new FloatMenuOption(label, () => SpineUiPreferenceStore.Gesture = gesture));
                 }
-                var menu = new FloatMenu(options);
+                // This menu is anchored to the hint's left edge. A click near its right
+                // edge can be farther away than the stock menu's automatic dismissal distance.
+                var menu = new FloatMenu(options) { vanishIfMouseDistant = false };
                 Find.WindowStack.Add(menu);
                 menu.windowRect.position = GestureMenuPosition(rect.position, menu.windowRect.height, Prefs.UIScale);
             }
