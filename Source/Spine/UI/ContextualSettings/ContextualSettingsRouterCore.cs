@@ -203,6 +203,22 @@ namespace Spine.UI.ContextualSettings
             return winner != null;
         }
 
+        internal bool TryRouteWithFallback(
+            ContextualPointerEvent pointerEvent,
+            long frame,
+            string consumerId,
+            ContextualHitRect rect,
+            ContextualSettingsTarget target,
+            int priority,
+            out ContextualBindingRecord winner)
+        {
+            if (TryRoute(pointerEvent, frame, out winner)) return true;
+
+            return pointerEvent.IsContextualClick &&
+                Register(consumerId, rect, target, priority, frame) &&
+                TryRoute(pointerEvent, frame, out winner);
+        }
+
         private long lastPrunedFrame = long.MinValue;
 
         private void Prune(long frame)

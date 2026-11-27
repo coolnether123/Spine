@@ -226,25 +226,18 @@ namespace Spine.UI.ContextualSettings
             bool contextualClick = pointerInside && evt.type == EventType.MouseDown &&
                 ContextualGesturePolicy.Matches(SpineUiPreferenceStore.Gesture, evt.button, evt.alt, evt.control, evt.shift);
             long frame = Time.frameCount;
-            if (evt != null && (evt.type == EventType.Repaint || contextualClick))
+            if (evt == null || (!contextualClick && evt.type != EventType.Repaint)) return false;
+
+            var hitRect = new ContextualHitRect(screenRect.x, screenRect.y, screenRect.width, screenRect.height);
+            if (!contextualClick)
             {
                 using (LegacyBcl.Enter(Sync))
                 {
                     consumer.SettingsDrawer.HasContextualBinding = true;
-                    router.Register(
-                        consumer.ConsumerId,
-                        new ContextualHitRect(
-                            screenRect.x,
-                            screenRect.y,
-                            screenRect.width,
-                            screenRect.height),
-                        target,
-                        options.Priority,
-                        frame);
+                    router.Register(consumer.ConsumerId, hitRect, target, options.Priority, frame);
                 }
+                return false;
             }
-
-            if (!contextualClick) return false;
 
             var pointerEvent = new ContextualPointerEvent(
                 ContextualPointerEventType.MouseDown,
@@ -256,7 +249,9 @@ namespace Spine.UI.ContextualSettings
             ContextualBindingRecord winner;
             using (LegacyBcl.Enter(Sync))
             {
-                if (!router.TryRoute(pointerEvent, frame, out winner) ||
+                consumer.SettingsDrawer.HasContextualBinding = true;
+                if (!router.TryRouteWithFallback(pointerEvent, frame, consumer.ConsumerId, hitRect, target,
+                        options.Priority, out winner) ||
                     !string.Equals(winner.ConsumerId, consumer.ConsumerId, StringComparison.Ordinal) ||
                     winner.Target.Level != target.Level ||
                     !string.Equals(winner.Target.SettingId, target.SettingId, StringComparison.OrdinalIgnoreCase) ||

@@ -23,6 +23,7 @@ namespace Spine.Tests
             Run("contextual Alt-left detection and rejection", TestContextualInput);
             Run("contextual hit rectangles use max-exclusive bounds", TestContextualHitRectBounds);
             Run("contextual overlap priority and duplicate binding", TestContextualOverlap);
+            Run("MouseDown preserves the Repaint winner and can bind a new hit", TestContextualMouseDownFallback);
             Run("contextual multiple consumers release and cleanup", TestContextualLifecycle);
             Run("contextual deferred opening and exception isolation", TestContextualDeferredActions);
             Run("contextual exact group and root navigation", TestContextualNavigation);
@@ -982,6 +983,31 @@ namespace Spine.Tests
             router.TryRoute(ContextClick(), 10, out winner);
             Equal("late", winner.Target.SettingId,
                 "registration order deterministically breaks ties");
+        }
+
+        private static void TestContextualMouseDownFallback()
+        {
+            var router = new ContextualSettingsRouterCore();
+            router.Acquire("consumer");
+            var overlap = new ContextualHitRect(0f, 0f, 30f, 30f);
+            var background = new ContextualSettingsTarget(ContextualSettingsTargetLevel.Exact, "background");
+            var foreground = new ContextualSettingsTarget(ContextualSettingsTargetLevel.Exact, "foreground");
+            router.Register("consumer", overlap, background, 10, 1);
+            router.Register("consumer", overlap, foreground, 10, 1);
+
+            var click = ContextClick();
+            Require(router.TryRouteWithFallback(click, 2, "consumer", overlap, background, 10, out var winner),
+                "first MouseDown bind should see the Repaint winner");
+            Equal("foreground", winner.Target.SettingId, "early draw cannot displace the foreground");
+            Require(router.TryRouteWithFallback(click, 2, "consumer", overlap, foreground, 10, out winner),
+                "foreground MouseDown should find its existing binding");
+            Equal("foreground", winner.Target.SettingId, "foreground wins in drawing order");
+
+            var newRect = new ContextualHitRect(30f, 30f, 30f, 30f);
+            var newClick = new ContextualPointerEvent(ContextualPointerEventType.MouseDown, 0, true, 40f, 40f);
+            Require(router.TryRouteWithFallback(newClick, 2, "consumer", newRect, background, 10, out winner),
+                "a newly pointed label can bind before Repaint");
+            Equal("background", winner.Target.SettingId, "MouseDown registration is a fallback");
         }
 
         private static void TestContextualLifecycle()
