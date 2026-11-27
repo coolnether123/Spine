@@ -1,4 +1,5 @@
 #requires -Version 7.0
+param([Parameter(Mandatory)][string[]]$EngineNumericNames)
 $ErrorActionPreference = 'Stop'
 $drawer = Get-Content -Raw "$PSScriptRoot/../Source/Spine/UI/SettingsFramework/SettingsListDrawer.cs"
 $methods = foreach ($name in 'OverlapsViewport','PointerOverVisibleControl','ReleaseNumericFocusAfterScroll','BeforeSettingsClose','EndHoveredColorPreview') {
@@ -40,7 +41,7 @@ public sealed class SettingsViewportFixture
     }
     private Vector _scrollPosition;
     private float _lastListScrollY;
-    private readonly string _numericControlPrefix = "Spine.Test.Numeric.";
+    private readonly HashSet<string> _drawnNumericControls = new HashSet<string>(StringComparer.Ordinal);
     private static readonly Dictionary<SettingsViewportFixture, Window> HoveredPreviewWindows = new Dictionary<SettingsViewportFixture, Window>();
     private bool _hoveredColorPreviewActive;
     private Definition _hoveredColorPreviewDefinition;
@@ -53,7 +54,7 @@ public sealed class SettingsViewportFixture
         if (!condition) throw new Exception(message);
     }
 
-    public static void Run()
+    public static void Run(string engineName)
     {
         Require(!OverlapsViewport(0, 20, 20, 40), "Row touching only the top edge was drawn.");
         Require(!OverlapsViewport(60, 80, 20, 40), "Row touching only the bottom edge was drawn.");
@@ -67,7 +68,8 @@ public sealed class SettingsViewportFixture
         Require(!PointerOverVisibleControl(true, new Rect()), "A row reacted to a different control's pointer.");
 
         var drawer = new SettingsViewportFixture();
-        GUI.Focus = drawer._numericControlPrefix + "first";
+        drawer._drawnNumericControls.Add(engineName);
+        GUI.Focus = engineName;
         GUIUtility.keyboardControl = 42;
         drawer.ReleaseNumericFocusAfterScroll();
         Require(GUIUtility.keyboardControl == 42, "A stationary list cleared numeric focus.");
@@ -97,5 +99,6 @@ public sealed class SettingsViewportFixture
         Require(drawer.ColorPreviewTransactionSink.Restores == 1, "Window close restored the preview twice.");
     }
 '@ + ($methods -join [Environment]::NewLine) + '}')
-[SettingsViewportFixture]::Run()
-'PASS: viewport culling, pointer gating, numeric focus and colour preview close (14 assertions).'
+foreach ($name in $EngineNumericNames) { [SettingsViewportFixture]::Run($name) }
+$assertions = 14 * $EngineNumericNames.Count
+"PASS: viewport culling, pointer gating, numeric focus and colour preview close ($assertions assertions)."

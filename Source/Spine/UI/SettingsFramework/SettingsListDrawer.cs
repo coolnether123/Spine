@@ -44,7 +44,7 @@ namespace Spine.UI.SettingsFramework
         private readonly SettingsHierarchy _hierarchy;
         private Vector2 _scrollPosition;
         private float _lastListScrollY;
-        private readonly string _numericControlPrefix = "Spine.Numeric." + Guid.NewGuid().ToString("N") + ".";
+        private readonly HashSet<string> _drawnNumericControls = new HashSet<string>(StringComparer.Ordinal);
         private string _searchQuery = string.Empty;
         private readonly SettingsSearchWidget _searchWidget = new SettingsSearchWidget();
         private readonly HashSet<string> _expandedSections = new HashSet<string>(StringComparer.Ordinal) { "" };
@@ -906,6 +906,7 @@ namespace Spine.UI.SettingsFramework
             _measuredListWidth = ScrollContentWidth(rect.width, pixelScroll);
             if (visibleSettings.Count == 0)
             {
+                _drawnNumericControls.Clear();
                 _currentSection = null;
                 if (emptySearch)
                 {
@@ -922,6 +923,7 @@ namespace Spine.UI.SettingsFramework
             Rect listRect = PartitionPinnedEntries(rect, visibleSettings, settingsObject, onSettingsChanged);
             if (_scrollingSettings.Count == 0)
             {
+                _drawnNumericControls.Clear();
                 _currentSection = null;
                 _documentCache.Invalidate();
                 return;
@@ -996,6 +998,7 @@ namespace Spine.UI.SettingsFramework
                 Widgets.BeginScrollView(listRect, ref _scrollPosition, viewRect);
 
             ReleaseNumericFocusAfterScroll();
+            _drawnNumericControls.Clear();
 
             int flashRow = -1;
             float flash = _headingFlashUntil - Time.realtimeSinceStartup;
@@ -1090,7 +1093,7 @@ namespace Spine.UI.SettingsFramework
                     DrawSettingRow(rowRect, def, settingsObject, disabled, suppression, depths[i], sectionColors[i],
                         onSettingsChanged, heading?.HeadingLabel ?? GetSettingLabel(def),
                         pixelScroll ? SettingsDocument.HeadingStyle(true, heading, depths[i]) : (SettingsHeadingStyle?)null,
-                        _measuredRows.SuppressionHeights[i], pointerInList);
+                        _measuredRows.SuppressionHeights[i], pointerInList, _drawnNumericControls);
                 }
 
                 if (_toolbarFilter != null)
@@ -1114,7 +1117,7 @@ namespace Spine.UI.SettingsFramework
         {
             if (_lastListScrollY == _scrollPosition.y) return;
             _lastListScrollY = _scrollPosition.y;
-            if (GUI.GetNameOfFocusedControl()?.StartsWith(_numericControlPrefix, StringComparison.Ordinal) == true)
+            if (_drawnNumericControls.Contains(GUI.GetNameOfFocusedControl()))
                 GUIUtility.keyboardControl = 0;
         }
 
@@ -1439,7 +1442,8 @@ namespace Spine.UI.SettingsFramework
             string headingLabel = null,
             SettingsHeadingStyle? headingStyle = null,
             float? suppressionHeight = null,
-            bool pointerInViewport = true)
+            bool pointerInViewport = true,
+            HashSet<string> drawnNumericControls = null)
         {
             string suppressionReason = suppression?.ResolveReason(settingsObject);
             if (_useLightSectionStyle && StartsSectionPanel(def))
@@ -1634,7 +1638,7 @@ namespace Spine.UI.SettingsFramework
                             }
 
                             if (SettingWidgets.DrawNumericInt(contentRect, label, ref intValue, min, max, tooltip,
-                                disabled, _numericControlPrefix + def.Id))
+                                disabled, drawnNumericControls))
                             {
                                 field.SetValue(settingsObject, intValue);
                                 HandleSettingChanged(def, settingsObject, onSettingsChanged);

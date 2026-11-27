@@ -787,7 +787,7 @@ namespace Spine.UI.SettingsFramework
             => DrawNumericInt(rect, label, ref value, min, max, tooltip, disabled, null);
 
         internal static bool DrawNumericInt(
-            Rect rect, string label, ref int value, int min, int max, string tooltip, bool disabled, string controlName)
+            Rect rect, string label, ref int value, int min, int max, string tooltip, bool disabled, HashSet<string> drawnNumericControls)
         {
             int original = value;
             Rect labelRect;
@@ -822,7 +822,7 @@ namespace Spine.UI.SettingsFramework
             }
 
             string buffer = value.ToString();
-            if (controlName != null) GUI.SetNextControlName(controlName);
+            drawnNumericControls?.Add(NumericControlName(textRect));
             Widgets.TextFieldNumeric(textRect, ref value, ref buffer, min, max);
 
             if (disabled)
@@ -838,6 +838,10 @@ namespace Spine.UI.SettingsFramework
 
             return original != value;
         }
+
+        // Both supported RimWorld runtimes name the field inside TextFieldNumeric.
+        internal static string NumericControlName(Rect rect) =>
+            "TextField" + rect.y.ToString("F0") + rect.x.ToString("F0");
 
         /// <summary>
         /// Draws a styled section header.
