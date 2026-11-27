@@ -56,6 +56,7 @@ $registrationCount = $router.GetType().GetProperty('RegistrationCount', $members
 $consumerId = 'Spine.Tests.Clip'
 $router.GetType().GetMethod('Acquire', $members).Invoke($router, @($consumerId))
 $drawerType = $spine.GetType('Spine.UI.SettingsFramework.SettingsListDrawer', $true)
+$gestureMenuPosition = $drawerType.GetMethod('GestureMenuPosition', $members)
 $drawer = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject($drawerType)
 $consumer = $service.GetNestedType('ConsumerRegistration', $members).
     GetConstructors($members)[0].Invoke(@($consumerId, $null, $drawer, [object]::new()))
@@ -112,6 +113,12 @@ try {
         Assert-That ($header.Bound -and $header.Screen.Contains((Screen-Point 20 20))) 'Visible header missed.'
         Assert-Registration (Rect 10 10 100 30) 'header' $true
         $group.Invoke($null, @((Rect 12 0 320 250)))
+        $hint = Screen-Point 18 25
+        $menu = $gestureMenuPosition.Invoke($null, @((Vector 18 25),[single]60,$scale))
+        Assert-That ([Math]::Abs($menu.x - $hint.x / $scale) -lt 0.001 -and
+            [Math]::Abs($menu.y - ($hint.y / $scale - 62)) -lt 0.001) 'Gesture menu is detached from the rendered hint.'
+        $tallMenu = $gestureMenuPosition.Invoke($null, @((Vector 18 25),[single]250,$scale))
+        Assert-That ($tallMenu.y -eq 0) 'Gesture menu crossed the top of the screen.'
 
         $viewport = Rect 0 50 300 100
         $viewportStart = Screen-Point $viewport.x $viewport.y

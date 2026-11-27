@@ -414,11 +414,9 @@ namespace Spine.UI.SettingsFramework
                     if (gesture == current) label = ContextualHintPolicy.Format(ContextualGestureCurrentFormat, label);
                     options.Add(new FloatMenuOption(label, () => SpineUiPreferenceStore.Gesture = gesture));
                 }
-                Vector2 origin = GUIUtility.GUIToScreenPoint(new Vector2(rect.x, rect.y)) / Prefs.UIScale;
                 var menu = new FloatMenu(options);
                 Find.WindowStack.Add(menu);
-                menu.windowRect.x = origin.x;
-                menu.windowRect.y = Mathf.Max(0f, origin.y - menu.windowRect.height - 2f);
+                menu.windowRect.position = GestureMenuPosition(rect.position, menu.windowRect.height, Prefs.UIScale);
             }
             finally
             {
@@ -427,6 +425,12 @@ namespace Spine.UI.SettingsFramework
                 Text.WordWrap = wrap;
                 GUI.color = color;
             }
+        }
+
+        private static Vector2 GestureMenuPosition(Vector2 hintPosition, float menuHeight, float scale)
+        {
+            Vector2 origin = ContextualSettingsService.ScreenRect(new Rect(hintPosition, Vector2.zero)).position / scale;
+            return new Vector2(origin.x, Mathf.Max(0f, origin.y - menuHeight - 2f));
         }
 
         private List<SettingsFilterDefinition> PrimaryCategories()
@@ -1269,7 +1273,7 @@ namespace Spine.UI.SettingsFramework
         private static Rect SnapViewport(Rect rect)
         {
             float scale = Prefs.UIScale;
-            Vector2 screenOrigin = GUIUtility.GUIToScreenPoint(Vector2.zero) / scale;
+            Vector2 screenOrigin = ContextualSettingsService.ScreenRect(new Rect(Vector2.zero, Vector2.zero)).position / scale;
             return Rect.MinMaxRect(
                 SettingsScrollGeometry.Snap(screenOrigin.x + rect.xMin, scale) - screenOrigin.x,
                 SettingsScrollGeometry.Snap(screenOrigin.y + rect.yMin, scale) - screenOrigin.y,
