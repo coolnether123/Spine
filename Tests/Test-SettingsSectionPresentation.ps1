@@ -26,7 +26,7 @@ Require-Source $widgets '(?s)labelRect.width, lightStyle \? 1f : 2f\).*?lightSty
 Require-Source $drawer '(?s)GameFont labelFont = _useLightSectionStyle && StartsSectionPanel\(def\) && style != SettingsHeadingStyle.Inline\s*\? GameFont.Medium\s*: GameFont.Small;' 'Tree headings use the measured medium font and inline groups use small.'
 Require-Source $widgets '(?s)private static void DrawSettingLabel\(.*?if \(!disabled\)\s*\{\s*GUI.color = SettingLabelColor;\s*\}\s*Widgets.Label\(rect, label\);' 'Ordinary child labels must retain their neutral color and unformatted text.'
 Require-Source $widgets '(?s)DrawSectionHeader\(rect, labelRect, label, headerColor, lightStyle, treeHeading\);\s*Widgets.Checkbox\(.*?if \(!disabled && Widgets.ButtonInvisible\(labelRect\)\)' 'Header checkboxes and label clicks must remain functional.'
-Require-Source $drawer '(?s)if \(active\).*?Widgets.DrawHighlight\(row\);.*?else if \(pointerInRail && Mouse.IsOver\(row\)\) Widgets.DrawLightHighlight\(row\);' 'Highlight the active section and keep the hover fill.'
+Require-Source $drawer '(?s)if \(active\).*?Widgets.DrawHighlight\(row\);.*?else if \(PointerOverVisibleControl\(pointerInRail, row\)\) Widgets.DrawLightHighlight\(row\);' 'Highlight the active section and keep the hover fill.'
 Require-Source $drawer 'private SettingsFilterDefinition _activeFilter;' 'Existing search adapters must retain their active-filter field boundary.'
 Require-Source $drawer '(?s)void SelectCategory\(.*?\{\s*_jumpCategory = category;\s*_jumpChild = child;\s*_sectionJumpPending = true;' 'Selection queues a jump to a document anchor.'
 Require-Source $drawer '(?s)if \(navigationWidth == 0f\).*?Widgets.ButtonText\(' 'Constrained widths must retain the section picker.'
