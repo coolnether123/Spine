@@ -39,6 +39,8 @@ foreach ($name in 'offsetStack','hitClipStack','openGroups') {
     $field = $backendType.GetField($name, $members)
     $field.SetValue($backend, [Activator]::CreateInstance($field.FieldType))
 }
+$textLayout = $backendType.GetField('textLayout', $members)
+$textLayout.SetValue($backend, [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject($textLayout.FieldType))
 $backendType.GetField('frameActive', $members).SetValue($backend, $true)
 $current.SetValue($null, $backend)
 $service = $spine.GetType('Spine.UI.ContextualSettings.ContextualSettingsService', $true)
@@ -46,6 +48,23 @@ $screen = $service.GetMethod('ScreenRect', $members)
 $binding = $service.GetMethod('TryGetBindingRects', $members)
 $settingsClip = $service.GetField('SettingsClip', $members)
 $toScreen = $backendType.GetMethod('ToScreen', $members)
+$toGui = $backendType.GetMethod('ToGui', $members)
+$bind = $service.GetMethod('Bind', $members)
+$instance = $service.GetField('Instance', $members).GetValue($null)
+$router = $service.GetField('router', $members).GetValue($instance)
+$registrationCount = $router.GetType().GetProperty('RegistrationCount', $members)
+$consumerId = 'Spine.Tests.Clip'
+$router.GetType().GetMethod('Acquire', $members).Invoke($router, @($consumerId))
+$drawerType = $spine.GetType('Spine.UI.SettingsFramework.SettingsListDrawer', $true)
+$drawer = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject($drawerType)
+$consumer = $service.GetNestedType('ConsumerRegistration', $members).
+    GetConstructors($members)[0].Invoke(@($consumerId, $null, $drawer, [object]::new()))
+$targetFactory = $bind.GetParameters()[2].ParameterType.GetMethod('Exact')
+$options = [Activator]::CreateInstance($bind.GetParameters()[3].ParameterType)
+$eventType = $stubs.GetType('UnityEngine.Event', $true)
+$currentEvent = $eventType.GetProperty('current')
+$repaint = [Activator]::CreateInstance($eventType)
+$repaint.type = [Enum]::Parse($eventType.GetProperty('type').PropertyType, 'Repaint')
 $assertions = 0
 
 function Rect([single]$x,[single]$y,[single]$w,[single]$h) {
@@ -58,6 +77,17 @@ function Get-Binding($local) {
     $argsForBinding = @($local, $null, $null)
     $bound = $binding.Invoke($null, $argsForBinding)
     [pscustomobject]@{ Bound = $bound; Visible = $argsForBinding[1]; Screen = $argsForBinding[2] }
+}
+function Assert-Registration($local, [string]$name, [bool]$expected) {
+    $target = $targetFactory.Invoke($null, @("$scale.$name", $null))
+    $count = $registrationCount.GetValue($router)
+    $currentEvent.SetValue($null, $repaint)
+    try {
+        $null = $bind.Invoke($instance, @($consumer, $local, $target, $options))
+    } finally {
+        $currentEvent.SetValue($null, $null)
+    }
+    Assert-That (($registrationCount.GetValue($router) - $count) -eq [int]$expected) "Unexpected Repaint registration for $name."
 }
 function Assert-That([bool]$condition, [string]$message) {
     if (!$condition) { throw "Scale ${scale}: $message" }
@@ -80,21 +110,35 @@ try {
         $group.Invoke($null, @((Rect 200 100 600 400)))
         $header = Get-Binding (Rect 10 10 100 30)
         Assert-That ($header.Bound -and $header.Screen.Contains((Screen-Point 20 20))) 'Visible header missed.'
+        Assert-Registration (Rect 10 10 100 30) 'header' $true
         $group.Invoke($null, @((Rect 12 0 320 250)))
 
         $viewport = Rect 0 50 300 100
-        $settingsClip.SetValue($null, $screen.Invoke($null, @($viewport)))
+        $viewportStart = Screen-Point $viewport.x $viewport.y
+        $explicitClip = $screen.Invoke($null, @((Rect 0 55 300 90)))
         $null = $beginScroll.Invoke($null, @($viewport,(Vector 0 60),(Rect 0 0 300 300),$none,$none))
         $full = Get-Binding (Rect 4 64 150 14)
         Assert-That ($full.Bound -and $full.Screen.Contains((Screen-Point 10 70))) 'Visible scrolled control missed.'
+        Assert-Registration (Rect 4 64 150 14) 'visible-row' $true
         $partial = Get-Binding (Rect 4 55 150 14)
         Assert-That $partial.Bound 'Partially visible control was rejected.'
-        Assert-Rect $partial.Visible (Rect 4 60 150 9)
-        Assert-That ([Math]::Abs($partial.Screen.height - 9*$scale) -lt 0.001) 'Partial clip was scaled incorrectly.'
+        # Waylith snaps the scroll offset to physical pixels. Ask its inverse transform
+        # where the viewport edge falls after that snap.
+        $localStart = $toGui.Invoke($backend, @($viewportStart.x, $viewportStart.y))
+        Assert-That ([Math]::Abs($partial.Visible.y - $localStart.Y) -lt 0.001 -and
+            [Math]::Abs($partial.Visible.yMax - 69) -lt 0.001) 'Partial control has the wrong local bounds.'
+        $rowEnd = Screen-Point 4 69
+        Assert-That ([Math]::Abs($partial.Screen.yMin - $viewportStart.y) -lt 0.001 -and
+            [Math]::Abs($partial.Screen.yMax - $rowEnd.y) -lt 0.001) 'Partial clip was scaled incorrectly.'
         Assert-That (!$partial.Screen.Contains((Screen-Point 10 57)) -and $partial.Screen.Contains((Screen-Point 10 63))) 'Partial control hit outside its clip or missed inside.'
         Assert-That (!(Get-Binding (Rect 4 35 150 14)).Bound) 'A scrolled-off body row could compete with the header.'
-        $endScroll.Invoke($null, @($false))
+        Assert-Registration (Rect 4 35 150 14) 'hidden-row' $false
+        $settingsClip.SetValue($null, $explicitClip)
+        $visibleWithPageClip = Get-Binding (Rect 4 64 150 14)
+        Assert-That ($visibleWithPageClip.Bound -and
+            [Math]::Abs($visibleWithPageClip.Screen.yMin - $explicitClip.yMin) -lt 0.001) 'Explicit settings clip was lost.'
         $settingsClip.SetValue($null, $null)
+        $endScroll.Invoke($null, @($false))
         $endGroup.Invoke($null, $null)
         Assert-Rect (Get-Binding (Rect 10 10 100 30)).Screen $header.Screen
         $endGroup.Invoke($null, $null)

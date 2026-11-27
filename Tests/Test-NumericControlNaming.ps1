@@ -26,7 +26,7 @@ try {
     $numeric = $widgets.GetMethod('TextFieldNumeric')
     $rect = $numeric.GetParameters()[0].ParameterType
     $nameMethod = $spine.GetType('Spine.UI.SettingsFramework.SettingWidgets', $true).
-        GetMethod('NumericControlName', 'Static,NonPublic')
+        GetMethod('NumericControlName', [Reflection.BindingFlags]'Static,NonPublic')
     $instructions = $definition.MainModule.GetType('Verse.Widgets').Methods |
         Where-Object { $_.Name -eq 'TextFieldNumeric' } |
         ForEach-Object { $_.Body.Instructions }

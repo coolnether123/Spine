@@ -63,7 +63,7 @@ try {
         if ($mode -eq 'PatchTypeOnce') {
             foreach ($name in 'DynamicBoolPatch','IntPatch','StructPatch','BulkStructPatch','SensitivePatch','GuardedStructPatch','FailingConsumerPrepare','FailingConsumerSelector') {
                 $type = $fixture.GetType($name, $true)
-                $expected = $name -notin 'SensitivePatch','GuardedStructPatch'
+                $expected = $name -notin 'SensitivePatch','GuardedStructPatch','FailingConsumerPrepare','FailingConsumerSelector'
                 Assert-That ($installer.PatchTypeOnce($name, $type, 1, $options) -eq $expected) "$mode returned an unexpected result for $name."
                 Assert-That ($installer.PatchTypeOnce($name, $type, 1, $options) -eq $expected) "$mode did not preserve its result for $name."
             }

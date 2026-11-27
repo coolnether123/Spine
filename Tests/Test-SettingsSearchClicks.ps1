@@ -12,7 +12,7 @@ $methods = @('TryHandleSearchResultDoubleClick', 'JumpToSetting', 'ClearSearch')
     ForEach-Object { MethodSource $_ }
 $constants = [regex]::Matches($drawer, 'private const float SearchResultDoubleClick\w+ = [^;]+;').Value
 $inputDispatch = [regex]::Match($drawer, '(?ms)^                    Event evt = Event.current;.*?^                        TryHandleSearchResultDoubleClick\(rowRect, def, settingsObject, viewMode, rect.height\);')
-$rowDispatch = [regex]::Match($drawer, '(?ms)^                    DrawFocusedSettingHighlight\(rowRect, def, depths\[i\]\);\s*DrawSettingRow\(rowRect,.*?^                        _measuredRows.SuppressionHeights\[i\], pointerInList\);')
+$rowDispatch = [regex]::Match($drawer, '(?ms)^                    DrawFocusedSettingHighlight\(rowRect, def, depths\[i\]\);\s*DrawSettingRow\(rowRect,.*?^                        _measuredRows.SuppressionHeights\[i\], pointerInList, _drawnNumericControls\);')
 if (-not $inputDispatch.Success -or -not $rowDispatch.Success -or
     $inputDispatch.Value -notmatch 'if \(!generated && isSearching && pointerInList\)') {
     throw 'Missing search-aware production row dispatch.'
@@ -53,6 +53,7 @@ public sealed class SettingsSearchClickTests
     sealed class Section { public string HeadingLabel; }
     sealed class MeasuredRows { public float[] SuppressionHeights = { 0f }; }
     readonly MeasuredRows _measuredRows = new MeasuredRows();
+    readonly object _drawnNumericControls = new object();
     sealed class SettingsSearchWidget {
         public bool ResetCalled, UnfocusCalled;
         public void Reset() { ResetCalled = true; }
@@ -86,7 +87,7 @@ public sealed class SettingsSearchClickTests
     string GetSettingLabel(SettingDefinition def) { return def.Id; }
     void DrawSettingRow(Rect row, SettingDefinition def, object state, bool disabled,
         object suppression, int depth, object color, Action changed, string label,
-        SettingsHeadingStyle? style, float suppressionHeight, bool pointerInList) {
+        SettingsHeadingStyle? style, float suppressionHeight, bool pointerInList, object drawnNumericControls) {
         if (label == GeneratedHeading) return;
         var evt = Event.current;
         if (!disabled && pointerInList && evt != null && evt.type == EventType.MouseDown &&
