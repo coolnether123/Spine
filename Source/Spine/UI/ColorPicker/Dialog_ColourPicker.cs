@@ -345,9 +345,9 @@ namespace Spine.UI.ColourPicker {
         }
 
         public void AlphaAction(float pos) {
-            // only changing one value, property should work fine
-            A = 1 - (UnitsPerPixel * pos);
+            float alpha = Mathf.Clamp01(1f - UnitsPerPixel * pos);
             _alphaPosition = pos;
+            if (alpha != A) A = alpha;
         }
 
         private void CreateAlphaBG(ref Texture2D bg, int width, int height) {
