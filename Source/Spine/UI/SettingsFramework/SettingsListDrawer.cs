@@ -88,6 +88,7 @@ namespace Spine.UI.SettingsFramework
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<SettingsListDrawer, Dialog_ModSettings> HoveredPreviewWindows =
             new Dictionary<SettingsListDrawer, Dialog_ModSettings>();
+        private static bool _previewCloseHookAttempted;
         private static bool _previewCloseHookInstalled;
         private SettingDefinition _hoveredColorPreviewDefinition;
         private object _hoveredColorPreviewSettingsObject;
@@ -2073,15 +2074,24 @@ namespace Spine.UI.SettingsFramework
         {
             var window = Find.WindowStack?.WindowOfType<Dialog_ModSettings>();
             if (window == null) return;
-            if (!_previewCloseHookInstalled)
+            if (!_previewCloseHookAttempted)
             {
-                MethodInfo close = AccessTools.Method(typeof(Dialog_ModSettings), nameof(Window.PreClose));
-                if (LegacyBcl.IsNull(close)) return;
-                var harmony = new HarmonyLib.Harmony(SpinePatchOwner.For("CoolNether123.Spine.SettingsPreview"));
-                harmony.Patch(close, prefix: new HarmonyMethod(typeof(SettingsListDrawer), nameof(BeforeSettingsClose)));
-                _previewCloseHookInstalled = true;
+                _previewCloseHookAttempted = true;
+                try
+                {
+                    MethodInfo close = AccessTools.Method(typeof(Dialog_ModSettings), nameof(Window.PreClose));
+                    if (LegacyBcl.IsNull(close))
+                        throw new MissingMethodException(typeof(Dialog_ModSettings).FullName, nameof(Window.PreClose));
+                    var harmony = new HarmonyLib.Harmony(SpinePatchOwner.For("CoolNether123.Spine.SettingsPreview"));
+                    harmony.Patch(close, prefix: new HarmonyMethod(typeof(SettingsListDrawer), nameof(BeforeSettingsClose)));
+                    _previewCloseHookInstalled = true;
+                }
+                catch (Exception error)
+                {
+                    MMLog.WarnOnce("SettingsPreview.CloseHook", "Could not install the color preview close hook: " + error.Message);
+                }
             }
-            HoveredPreviewWindows[this] = window;
+            if (_previewCloseHookInstalled) HoveredPreviewWindows[this] = window;
         }
 
         private static void BeforeSettingsClose(Window __instance)
