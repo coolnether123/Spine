@@ -21,7 +21,8 @@ Require ($f.IndexOf('ContextualHintLabel =') -ge 0 -and $f.IndexOf('ContextualHi
 foreach ($suffix in 'ContextualHint','ContextualHint_Tooltip','Gesture_AltClick','Gesture_CtrlShiftClick','Gesture_MiddleClick','Gesture_Current') {
     Require ($null -ne $lang.SelectSingleNode("/LanguageData/Spine_Settings_UI_$suffix")) "Missing translation $suffix"
 }
-Require ($widgets -match 'private static void DrawSectionHeader\(\s*Rect rect,\s*Rect labelBounds,\s*string label,\s*Color\? color,\s*bool lightStyle,\s*bool treeHeading = false\)') 'BWT section prefix binds labelBounds by name'
+Require ($widgets -match '(?s)\[System\.Runtime\.CompilerServices\.MethodImpl\(System\.Runtime\.CompilerServices\.MethodImplOptions\.NoInlining\)\]\s*private static void DrawSectionHeader\(\s*Rect rect,\s*Rect labelBounds,\s*string label,\s*Color\? color,\s*bool lightStyle\)') 'BWT section prefix resolves the five-argument overload and binds labelBounds by name'
+Require ($widgets -match '(?s)if \(treeHeading\)\s*DrawSectionHeaderCore\(rect, labelBounds, label, color, lightStyle, treeHeading: true\);\s*else\s*DrawSectionHeader\(rect, labelBounds, label, color, lightStyle\);') 'Legacy section drawing must pass through the BWT patch target'
 Require ($widgets -match 'DrawSubheader\(Rect rect, string label, Color\? color(?: = null)?\)') 'BWT subheader binding changed'
 Require ($d -match 'private void DrawSettingsList\(\s*Rect rect,\s*object settingsObject,\s*ref SettingsViewMode viewMode,\s*Action onSettingsChanged\)') 'BWT list binding changed'
 foreach ($field in 'string _searchQuery','SettingsFilterDefinition _activeFilter','SettingsFilterDefinition _toolbarFilter') {

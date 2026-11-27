@@ -843,16 +843,32 @@ namespace Spine.UI.SettingsFramework
         internal static string NumericControlName(Rect rect) =>
             "TextField" + rect.y.ToString("F0") + rect.x.ToString("F0");
 
-        /// <summary>
-        /// Draws a styled section header.
-        /// </summary>
+        // Better Work Tab patches this signature and binds labelBounds by name.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void DrawSectionHeader(Rect rect, Rect labelBounds, string label, Color? color, bool lightStyle) =>
+            DrawSectionHeaderCore(rect, labelBounds, label, color, lightStyle, treeHeading: false);
+
         private static void DrawSectionHeader(
             Rect rect,
             Rect labelBounds,
             string label,
             Color? color,
             bool lightStyle,
-            bool treeHeading = false)
+            bool treeHeading)
+        {
+            if (treeHeading)
+                DrawSectionHeaderCore(rect, labelBounds, label, color, lightStyle, treeHeading: true);
+            else
+                DrawSectionHeader(rect, labelBounds, label, color, lightStyle);
+        }
+
+        private static void DrawSectionHeaderCore(
+            Rect rect,
+            Rect labelBounds,
+            string label,
+            Color? color,
+            bool lightStyle,
+            bool treeHeading)
         {
             GameFont oldFont = Text.Font;
             TextAnchor oldAnchor = Text.Anchor;
