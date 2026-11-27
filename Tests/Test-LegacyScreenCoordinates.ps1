@@ -113,13 +113,18 @@ try {
         Assert-Near ($menu.y + 88) 701 'menu bottom edge (UI)'
 
         $viewport = $snap.Invoke($null, @((Rect 11.2 13.7 120.35 49.5)))
-        $pixels = $screen.Invoke($null, @($viewport))
-        Assert-Near $pixels.xMin ([Math]::Round(348.2 * $scale, [MidpointRounding]::AwayFromZero)) 'snapped left edge'
-        Assert-Near $pixels.yMin ([Math]::Round(114.7 * $scale, [MidpointRounding]::AwayFromZero)) 'snapped top edge'
-        Assert-Near $pixels.xMax ([Math]::Round(468.55 * $scale, [MidpointRounding]::AwayFromZero)) 'snapped right edge'
-        Assert-Near $pixels.yMax ([Math]::Round(164.2 * $scale, [MidpointRounding]::AwayFromZero)) 'snapped bottom edge'
+        # Project the returned local edges from the known vanilla group origin.
+        Assert-Near ((337 + $viewport.xMin) * $scale) ([Math]::Round(348.2 * $scale, [MidpointRounding]::AwayFromZero)) 'snapped left edge'
+        Assert-Near ((101 + $viewport.yMin) * $scale) ([Math]::Round(114.7 * $scale, [MidpointRounding]::AwayFromZero)) 'snapped top edge'
+        Assert-Near ((337 + $viewport.xMax) * $scale) ([Math]::Round(468.55 * $scale, [MidpointRounding]::AwayFromZero)) 'snapped right edge'
+        Assert-Near ((101 + $viewport.yMax) * $scale) ([Math]::Round(164.2 * $scale, [MidpointRounding]::AwayFromZero)) 'snapped bottom edge'
 
-        $clip.SetValue($null, $screen.Invoke($null, @((Rect 20 40 190 80))))
+        $pageClip = $screen.Invoke($null, @((Rect 20 40 190 80)))
+        Assert-Near $pageClip.xMin (357 * $scale) 'page clip left edge'
+        Assert-Near $pageClip.yMin (141 * $scale) 'page clip top edge'
+        Assert-Near $pageClip.xMax (547 * $scale) 'page clip right edge'
+        Assert-Near $pageClip.yMax (221 * $scale) 'page clip bottom edge'
+        $clip.SetValue($null, $pageClip)
         Set-Origin 357 81 # Nested scrolling content is offset 60 UI units above the viewport.
         $partial = @((Rect 5 55 70 14), $null, $null)
         if (!$bind.Invoke($null, $partial)) { throw "Scale ${scale}: partially visible row did not bind." }

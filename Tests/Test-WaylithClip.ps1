@@ -108,6 +108,11 @@ function Screen-Point([single]$x, [single]$y) {
     $point = $toScreen.Invoke($backend, @($x,$y))
     Vector $point.X $point.Y
 }
+function Rendered-Rect($local) {
+    $min = Screen-Point $local.xMin $local.yMin
+    $max = Screen-Point $local.xMax $local.yMax
+    Rect $min.x $min.y ($max.x - $min.x) ($max.y - $min.y)
+}
 
 try {
     foreach ($scale in [single[]]@(1,1.25,1.5,2)) {
@@ -116,9 +121,12 @@ try {
         $gui.GetProperty('matrix').SetValue($null, $matrixScale.Invoke($null, @($scaling)))
 
         $group.Invoke($null, @((Rect 200 100 600 400)))
-        $header = Get-Binding (Rect 10 10 100 30)
+        $headerRect = Rect 10 10 100 30
+        $renderedHeader = Rendered-Rect $headerRect
+        $header = Get-Binding $headerRect
         Assert-That ($header.Bound -and $header.Screen.Contains((Screen-Point 20 20))) 'Visible header missed.'
-        Assert-Registration (Rect 10 10 100 30) 'header' $true
+        Assert-Rect $header.Screen $renderedHeader
+        Assert-Registration $headerRect 'header' $true
         $group.Invoke($null, @((Rect 12 0 320 250)))
         $hint = Screen-Point 18 25
         $menu = $gestureMenuPosition.Invoke($null, @((Vector 18 25),[single]60,$scale))
@@ -138,7 +146,10 @@ try {
 
         $viewport = Rect 0 50 300 100
         $viewportStart = Screen-Point $viewport.x $viewport.y
-        $explicitClip = $screen.Invoke($null, @((Rect 0 55 300 90)))
+        $pageClip = Rect 0 55 300 90
+        $renderedPageClip = Rendered-Rect $pageClip
+        $explicitClip = $screen.Invoke($null, @($pageClip))
+        Assert-Rect $explicitClip $renderedPageClip
         $null = $beginScroll.Invoke($null, @($viewport,(Vector 0 60),(Rect 0 0 300 300),$none,$none))
         $full = Get-Binding (Rect 4 64 150 14)
         Assert-That ($full.Bound -and $full.Screen.Contains((Screen-Point 10 70))) 'Visible scrolled control missed.'
@@ -159,11 +170,11 @@ try {
         $settingsClip.SetValue($null, $explicitClip)
         $visibleWithPageClip = Get-Binding (Rect 4 64 150 14)
         Assert-That ($visibleWithPageClip.Bound -and
-            [Math]::Abs($visibleWithPageClip.Screen.yMin - $explicitClip.yMin) -lt 0.001) 'Explicit settings clip was lost.'
+            [Math]::Abs($visibleWithPageClip.Screen.yMin - $renderedPageClip.yMin) -lt 0.001) 'Explicit settings clip was lost.'
         $settingsClip.SetValue($null, $null)
         $endScroll.Invoke($null, @($false))
         $endGroup.Invoke($null, $null)
-        Assert-Rect (Get-Binding (Rect 10 10 100 30)).Screen $header.Screen
+        Assert-Rect (Get-Binding $headerRect).Screen $renderedHeader
         $endGroup.Invoke($null, $null)
         "PASS scale $scale"
     }
